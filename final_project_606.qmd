@@ -1,6 +1,6 @@
 ---
-title: "Residential Energy Consumption: Testing BTU Estimations with Linear and Multilinear Models"
-subtitle: "DATA606: Final Project"
+title: "Residential Energy Consumption: What Drives Household BTUs Beyond Square Footage?"
+subtitle: "Weighted regression on the 2020 Residential Energy Consumption Survey"
 author: "Ellie Wilser"
 editor: visual
 format:
@@ -21,23 +21,19 @@ execute:
 
 ## Abstract
 
-Square footage is the most widely used predictor of residential energy consumption, and the U.S. Energy Information Administration (EIA) reports consumption estimates by square footage band. This project examines whether the number of occupants is a stronger predictor of household energy use, and whether a multiple regression model combining square footage and occupants outperforms either predictor alone.
+Square footage is the most common way to estimate how much energy a home uses. The U.S. Energy Information Administration (EIA) even reports consumption by square footage band. In this project I test how well SQFT predicts household energy use on its own, and how much the model improves when I add housing type, census region, year built and main heating fuel.
 
-To answer this, I used the EIA's 2020 Residential Energy Consumption Survey (RECS), which includes 18,496 U.S. households. After log transforming BTUs and SQFT, I created three weighted linear models: SQFT only, number of occupants only, and SQFT and number of occupants together.
+I used the EIA's 2020 Residential Energy Consumption Survey (RECS), which covers 18,496 U.S. households. After log transforming BTUs and SQFT, I built weighted linear models using the RECS sampling weights.
 
-The SQFT model performed much better than the occupants model, with an adjusted R^2^ of 0.340 compared to 0.088. The multi-linear model had the highest adjusted R\^2 at 0.363, and an ANOVA showed it performs significantly better than the SQFT model (F = 674.0, p \< 0.001). However, adding number of occupants only reduces the RSS by about 3.5%.Overall, SQFT explains most of the variation in energy usage, and number of occupants only adds a small improvement.
+SQFT alone has an adjusted R^2^ of 0.340. Adding housing type and region raises it to 0.509, and adding year built and main heating fuel raises it to 0.629. The full multi-linear model reduces the RSS by about 44% compared to the SQFT model. Main heating fuel is the biggest single addition. Holding everything else constant, homes heated with electricity use about 39% fewer BTUs than homes heated with natural gas, and apartments in large buildings use about 39% less than detached single-family homes.
 
 ## Research Question
 
-I will be evaluating square footage relationship to energy consumption (BTU) and comparing with number of occupants. I will be answering the following questions:
+How well does square footage predict total annual energy consumption (BTUs) in U.S. households, and how much does a multi-linear model improve when I add housing type, census region, year built and main heating fuel?
 
-Among U.S. households, which is the stronger predictor of total annual energy consumption (BTU): square footage or number of household occupants? Does a multiple regression model including both predictors perform better than either predictor alone?
+## Data
 
-## Introduction
-
-Currently, the most common way to evaluate or estimate residential energy usage is square footage. The EIA publishes estimates for energy usage based on square footage bands. This is widely used in carbon emissions calculating, and I am curious if number of occupants can better estimate energy usage in residential buildings.
-
-### Data Preparation
+The data comes from the [2020 RECS](https://www.eia.gov/consumption/residential/data/2020/). Each case is one U.S. household. The EIA combines a household survey on the home and its equipment with a mandatory survey of each household's energy suppliers. This is an observational study, so I can only show associations, not causation.
 
 ```{r Data-Preparation}
 
@@ -47,93 +43,70 @@ library(ggplot2)
 raw_recs <- read.csv("https://www.eia.gov/consumption/residential/data/2020/csv/recs2020_public_v7.csv")
 
 recs <- raw_recs |>
-  select(DOEID, TOTALBTU, SQFTEST, NHSLDMEM, TYPEHUQ, REGIONC, starts_with("NWEIGHT")) |>
-  filter(!is.na(TOTALBTU), SQFTEST > 0, NHSLDMEM > 0)
+  select(DOEID, TOTALBTU, SQFTEST, TYPEHUQ, REGIONC, YEARMADERANGE, FUELHEAT, NWEIGHT) |>
+  filter(!is.na(TOTALBTU), SQFTEST > 0)
 ```
-
-### Cases
-
-The cases in this data are individual US households.
-
-### Data Collection
-
-The U.S Energy Information Administration (EIA) collects data for the RECS through a process combining a household survey and a mandatory energy supplier survey (ESS).
-
-The first phase involves a voluntary survey distributed through the United States Postal Survey. This is where the information on housing unit characteristics, appliance types and heating/cooling equipment comes from.
-
-The second phase involves sending a mandatory survey to energy providers of the participating households.
-
-### Type of Study
-
-Since this data is received through an observational study, we will not be able to determine causation, but an association between number of occupants, SQFT and energy usage.
-
-### Data Source
-
-The data set can be found on the EIA website, and it is linked below:
-
-<https://www.eia.gov/consumption/residential/data/2020/>
 
 ### Variable Descriptions
 
 | **Variable** | **Description** | **Type** | **Role** | **Units** |
-|---------------|---------------|---------------|---------------|---------------|
+|----|----|----|----|----|
 | DOEID | Unique identifier for each household in the survey | Identifier | ID | None |
 | TOTALBTU | Total annual energy use (electricity, natural gas, propane, and fuel oil) | Numerical | Response | Thousand BTU |
 | SQFTEST | Respondent reported square footage of the housing unit | Numerical | Explanatory | Square feet |
-| NHSLDMEM | Number of household members (top-coded: 7 = 7 or more) | Numerical | Explanatory | People |
+| TYPEHUQ | Housing unit type: 1 = mobile home, 2 = single-family detached, 3 = single-family attached, 4 = apartment in 2-4 unit building, 5 = apartment in 5+ unit building | Categorical | Explanatory | None |
+| REGIONC | Census region: Northeast, Midwest, South, or West | Categorical | Explanatory | None |
+| YEARMADERANGE | Year range the home was built: 1 = before 1950, 2 = 1950-1959, 3 = 1960-1969, 4 = 1970-1979, 5 = 1980-1989, 6 = 1990-1999, 7 = 2000-2009, 8 = 2010-2015, 9 = 2016-2020 | Categorical | Explanatory | None |
+| FUELHEAT | Main space heating fuel: 1 = natural gas, 2 = propane, 3 = fuel oil, 5 = electricity, 7 = wood or pellets, 99 = other, -2 = not applicable (no heating) | Categorical | Explanatory | None |
 | NWEIGHT | Final sampling weight: number of U.S. households each case represents | Numerical | Survey weight | Households |
-| TYPEHUQ | Housing unit type: 1 = mobile home, 2 = single-family detached, 3 = single-family attached, 4 = apartment in 2-4 unit building, 5 = apartment in 5+ unit building | Categorical | Grouping | None |
-| REGIONC | Census region: Northeast, Midwest, South, or West | Categorical | Grouping | None |
-
-### Summary Statistics
-
-```{r Summary-Statistics}
-summary(recs[, c("TOTALBTU", "SQFTEST", "NHSLDMEM")])
-```
-
-### Box Plots
-
-```{r Box-Plots}
-ggplot(recs, aes(y = TOTALBTU)) +
-  geom_boxplot() +
-  labs(title = "Total Annual Energy Use", y = "Thousand BTU")
-
-ggplot(recs, aes(y = SQFTEST)) +
-  geom_boxplot() +
-  labs(title = "Square Footage", y = "Square feet")
-
-ggplot(recs, aes(y = NHSLDMEM)) +
-  geom_boxplot() +
-  labs(title = "Number of Household Members", y = "People")
-```
-
-### Energy Use by Number of Occupants
-
-```{r Box-Plot-Occupants}
-ggplot(recs, aes(x = factor(NHSLDMEM), y = TOTALBTU)) +
-  geom_boxplot() +
-  labs(title = "Total Energy Use by Number of Household Members",
-       x = "Household members", y = "Thousand BTU")
-```
-
-### Energy Use vs. Square Footage
-
-```{r Scatter-SQFT}
-ggplot(recs, aes(x = SQFTEST, y = TOTALBTU)) +
-  geom_point(alpha = 0.2) +
-  labs(title = "Total Energy Use vs. Square Footage",
-       x = "Square feet", y = "Thousand BTU")
-```
 
 ## Data Cleaning and Exploratory Data Analysis
 
 ### Missing Values
 
-I will start by doing basic data cleaning and preparation. In the RECS survey, negative numbers symbolize missing values, so I will convert all negative numbers to NA.
+I will start by doing basic data cleaning and preparation. In the RECS survey, negative numbers symbolize missing values, so I will convert all negative numbers to NA. The one exception is FUELHEAT. A value of -2 means the home has no heating equipment, which is real information and not missing. I leave FUELHEAT out of this step so those 751 homes are not dropped.
 
 ```{r Missing-Values}
 recs <- recs |>
-  mutate(across(where(is.numeric), ~ ifelse(. < 0, NA, .)))
+  mutate(across(where(is.numeric) & !FUELHEAT, ~ ifelse(. < 0, NA, .)))
+```
+
+### Categorical Variables
+
+Housing type, year built and heating fuel are stored as number codes, and region is stored as text in all caps. I will convert all four to labeled factors. Wood and "other" fuels are combined because only 8 homes use an "other" fuel.
+
+The reference groups are single-family detached homes, the Northeast, homes built before 1950, and natural gas heating. The other categories are compared against them.
+
+```{r Factors}
+recs <- recs |>
+  mutate(
+    housing_type = factor(TYPEHUQ, levels = 1:5,
+                          labels = c("Mobile home", "Single-family detached",
+                                     "Single-family attached", "Apartment (2-4 units)",
+                                     "Apartment (5+ units)")),
+    housing_type = relevel(housing_type, ref = "Single-family detached"),
+    region = factor(tools::toTitleCase(tolower(REGIONC)),
+                    levels = c("Northeast", "Midwest", "South", "West")),
+    year_built = factor(YEARMADERANGE, levels = 1:9,
+                        labels = c("Before 1950", "1950-1959", "1960-1969",
+                                   "1970-1979", "1980-1989", "1990-1999",
+                                   "2000-2009", "2010-2015", "2016-2020")),
+    heat_fuel = case_when(
+      FUELHEAT == 1 ~ "Natural gas",
+      FUELHEAT == 5 ~ "Electricity",
+      FUELHEAT == 2 ~ "Propane",
+      FUELHEAT == 3 ~ "Fuel oil",
+      FUELHEAT %in% c(7, 99) ~ "Wood or other",
+      FUELHEAT == -2 ~ "No heating"
+    ),
+    heat_fuel = factor(heat_fuel, levels = c("Natural gas", "Electricity", "Propane",
+                                             "Fuel oil", "Wood or other", "No heating"))
+  )
+
+table(recs$housing_type)
+table(recs$region)
+table(recs$year_built)
+table(recs$heat_fuel)
 ```
 
 ### Log Transformation
@@ -163,7 +136,7 @@ recs <- recs |> mutate(log_btu = log(TOTALBTU), log_sqft = log(SQFTEST))
 
 ### Outliers
 
-The log transformation above accounts for the outliers and helps decreases their influence, but I'm curious how the outliers appear when comparing the explanatory and response variables. I will first create an outlier function, then prepare data for a scatter plot compare BTUs and SQFT, and BTUs and number of occupants.
+The log transformation above accounts for the outliers and helps decreases their influence, but I'm curious how the outliers appear when comparing the explanatory and response variables. I will first create an outlier function, then prepare data for a scatter plot comparing BTUs and SQFT.
 
 ```{r Outlier-Function}
 is_outlier <- function(x) {
@@ -188,61 +161,121 @@ ggplot(plot_data, aes(log_sqft, log_btu, color = outlier)) +
   theme_minimal()
 ```
 
-```{r Outlier-Graph-BTU-Occupants}
-plot_data_2 <- recs |>
-  mutate(outlier = is_outlier(log_btu))
+From the graph above, there is a clear positive relationship between SQFT and BTUs. The outliers follow a similar trend as the typical data points, so I will leave them in for statistical testing.
 
-ggplot(plot_data_2, aes(NHSLDMEM, log_btu, color = outlier)) +
-  geom_point(alpha = 0.4, size = 1.2) +
-  scale_color_manual(values = c(`FALSE` = "grey", `TRUE` = "orange"),
-                     labels = c("Typical", "Outlier")) +
-  labs(x = "Number of Occupants", y = "Total energy use, BTU (log scale)",
-       color = NULL, title = "Number of occupants vs. energy use") +
+### Energy Use by Category
+
+```{r Box-Plot-Housing-Type}
+ggplot(recs, aes(housing_type, log_btu)) +
+  geom_boxplot() +
+  labs(x = NULL, y = "Total energy use, BTU (log scale)",
+       title = "Energy use by housing type") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+```
+
+```{r Box-Plot-Region}
+ggplot(recs, aes(region, log_btu)) +
+  geom_boxplot() +
+  labs(x = NULL, y = "Total energy use, BTU (log scale)",
+       title = "Energy use by census region") +
   theme_minimal()
 ```
 
-From the graphs above, it does not appear there is a linear relationship between number of occupants and BTUs alone, but there appears to be a stronger relationship between SQFT and BTUs. The outliers appear to follow a similar trend as the typical data points. The outliers will be left in for statistical testing.
+Detached single-family homes use the most energy and apartments in large buildings use the least. The Northeast and Midwest use more energy than the South and West, which is likely due to heating needs in colder climates. Part of the housing type difference could just be size, since apartments are smaller. The multi-linear model will show whether these differences hold after accounting for SQFT.
+
+```{r Box-Plot-Year-Built}
+ggplot(recs, aes(year_built, log_btu)) +
+  geom_boxplot() +
+  labs(x = NULL, y = "Total energy use, BTU (log scale)",
+       title = "Energy use by year built") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+```
+
+```{r Box-Plot-Heating-Fuel}
+ggplot(recs, aes(heat_fuel, log_btu)) +
+  geom_boxplot() +
+  labs(x = NULL, y = "Total energy use, BTU (log scale)",
+       title = "Energy use by main heating fuel") +
+  theme_minimal()
+```
+
+Homes heated with natural gas, propane or fuel oil use more BTUs than homes heated with electricity. Wood heated homes look low, but that is partly because TOTALBTU does not include wood. Newer homes use slightly less energy than older homes, even though newer homes tend to be larger.
 
 ## Linear Models
 
+I fit five weighted linear models. The first uses only SQFT. The second adds housing type and region. The next two add year built or heating fuel on their own, and the last uses all five predictors.
+
 ```{r Linear-Models}
 m1 <- lm(data = recs, log_btu ~ log_sqft, weights = NWEIGHT)
-m2 <- lm(data = recs, log_btu ~ NHSLDMEM, weights = NWEIGHT)
-m3 <- lm(data = recs, log_btu ~ log_sqft + NHSLDMEM, weights = NWEIGHT)
+m2 <- lm(data = recs, log_btu ~ log_sqft + housing_type + region, weights = NWEIGHT)
+m3 <- lm(data = recs, log_btu ~ log_sqft + housing_type + region + year_built, weights = NWEIGHT)
+m4 <- lm(data = recs, log_btu ~ log_sqft + housing_type + region + heat_fuel, weights = NWEIGHT)
+m5 <- lm(data = recs, log_btu ~ log_sqft + housing_type + region + year_built + heat_fuel,
+         weights = NWEIGHT)
 
 summary(m1)
 
-summary(m2)
-
-summary(m3)
+summary(m5)
 ```
 
-Home size is the dominant driver of household energy use. Each additional occupant adds about 8% more energy beyond what home size explains, and together the two explain about 36% of the variation.
+Since both BTUs and SQFT are logged, the SQFT coefficient in the full model means a 1% increase in SQFT is associated with about a 0.5% increase in BTUs. For the categorical variables, I convert each coefficient to a percent difference from the reference group.
+
+```{r Percent-Differences}
+pct <- round((exp(coef(m5)[-(1:2)]) - 1) * 100, 1)
+data.frame(Term = names(pct), Percent_difference = pct, row.names = NULL)
+```
+
+All of the results below compare homes with the same SQFT and the same values for the other predictors.
+
+**Heating fuel.** Compared to homes heated with natural gas:
+
+- Electric heated homes use about 39% fewer BTUs.
+- Propane heated homes use about 7% fewer, and fuel oil heated homes use about 8% more.
+- Homes with no heating use about 42% fewer.
+- Wood heated homes use about 52% fewer, but this is mostly because wood is not counted in TOTALBTU.
+
+The electricity result makes sense because RECS measures energy used at the home. Electric heat, especially heat pumps, delivers more heat per BTU on site than burning gas. The energy lost at the power plant is not counted.
+
+**Year built.** Energy use goes down steadily for newer homes. Compared to homes built before 1950, homes built in 2000-2009 use about 11% less energy, and homes built in 2016-2020 use about 22% less.
+
+**Housing type.** Compared to detached single-family homes, attached homes use about 19% less, apartments in 2-4 unit buildings use about 22% less, and apartments in 5+ unit buildings use about 39% less. Mobile homes are no longer significantly different (p = 0.09).
+
+**Region.** Compared to the Northeast, the Midwest uses about 7% more, the South about 10% less, and the West about 22% less. These differences are smaller than in m2, because some of the regional difference was really a difference in heating fuel.
 
 ### Model Comparison
 
-From the initial summaries of models, it can be seen that the linear SQFT model and multi-linear SQFT and \# of Occupants performed the best. However, they had very similar adjusted R^2^. To decide whenever there is a significant difference between the two models, I will conduct an ANOVA.
-
 ```{r Model-Comparison}
+models <- list(m1, m2, m3, m4, m5)
 model_comparison <- data.frame(
-  Model = c("m1: log(SQFT)", "m2: Occupants", "m3: log(SQFT) + Occupants"),
-  Adj_R_squared = sapply(list(m1, m2, m3), function(m) summary(m)$adj.r.squared)
+  Model = c("m1: log(SQFT)",
+            "m2: m1 + Housing type + Region",
+            "m3: m2 + Year built",
+            "m4: m2 + Heating fuel",
+            "m5: m2 + Year built + Heating fuel"),
+  Adj_R_squared = sapply(models, function(m) summary(m)$adj.r.squared),
+  RSS = sapply(models, deviance),
+  Observations = sapply(models, nobs)
 )
 model_comparison$Adj_R_squared <- round(model_comparison$Adj_R_squared, 3)
+model_comparison$RSS <- round(model_comparison$RSS)
 model_comparison
 
-anova(m1, m3)
+anova(m1, m2, m5)
 ```
 
-The ANOVA shows that the multi-linear model does perform better than the simple linear model using just SQFT. However, adding \# of Occupants only reduces the RSS by about 3.5%.
+All five models use the same 18,496 households, so the comparisons are fair. Housing type and region raise the adjusted R^2^ from 0.340 to 0.509. On top of that, heating fuel is the biggest single gain, raising it to 0.624. Year built adds less, raising m2 to 0.522 on its own. The full model has an adjusted R^2^ of 0.629.
+
+The ANOVA shows each step is a significant improvement. Compared to the SQFT model, the full model reduces the RSS by about 44%.
 
 ### Checking Conditions
 
-Linear regression assumes a linear relationship, nearly normal residuals, constant variability of residuals, and independent observations. I check these for the full model and SQFT model.
+Linear regression assumes a linear relationship, nearly normal residuals, constant variability of residuals, and independent observations. I check these for the SQFT model (m1) and the full model (m5).
 
 ```{r Residual-Plots}
 diag_data_m1 <- data.frame(fitted = fitted(m1), residuals = resid(m1))
-diag_data_m3 <- data.frame(fitted = fitted(m3), residuals = resid(m3))
+diag_data_m5 <- data.frame(fitted = fitted(m5), residuals = resid(m5))
 
 ggplot(diag_data_m1, aes(fitted, residuals)) +
   geom_point(alpha = 0.2) +
@@ -264,27 +297,27 @@ ggplot(diag_data_m1, aes(sample = residuals)) +
   theme_minimal()
 
 
-ggplot(diag_data_m3, aes(fitted, residuals)) +
+ggplot(diag_data_m5, aes(fitted, residuals)) +
   geom_point(alpha = 0.2) +
   geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
-  labs(title = "Residuals vs. Fitted Values (m3)",
+  labs(title = "Residuals vs. Fitted Values (m5)",
        x = "Fitted log(BTU)", y = "Residuals") +
   theme_minimal()
 
-ggplot(diag_data_m3, aes(residuals)) +
+ggplot(diag_data_m5, aes(residuals)) +
   geom_histogram(bins = 50) +
-  labs(title = "Distribution of Residuals (m3)", x = "Residuals", y = "Count") +
+  labs(title = "Distribution of Residuals (m5)", x = "Residuals", y = "Count") +
   theme_minimal()
 
-ggplot(diag_data_m3, aes(sample = residuals)) +
+ggplot(diag_data_m5, aes(sample = residuals)) +
   stat_qq(alpha = 0.2) +
   stat_qq_line(color = "red") +
-  labs(title = "Normal Q-Q Plot of Residuals (m3)",
+  labs(title = "Normal Q-Q Plot of Residuals (m5)",
        x = "Theoretical quantiles", y = "Sample quantiles") +
   theme_minimal()
 ```
 
-From the plots above it can be seen that both models meet the linearity condition. The residuals are randomly spread around zero and there is no curved pattern. The vertical stripes in the residual plots come from square footage being reported in rounded values, not from a problem with the model.
+From the plots above it can be seen that both models meet the linearity condition. The residuals are randomly spread around zero and there is no curved pattern. The vertical stripes in the SQFT model residual plot come from square footage being reported in rounded values, not from a problem with the model.
 
 Both models also meet the constant variability condition. The spread of the residuals stays roughly the same across the fitted values, with only a slight narrowing at the highest fitted values.
 
@@ -294,21 +327,25 @@ Lastly, the independence condition is met. The RECS households were randomly sam
 
 ## Conclusion
 
-The goal of this project was to determine whether number of occupants or square footage is the stronger predictor of residential energy usage, and if a model using both predictors performs better than either one alone. SQFT is clearly the stronger predictor.
+The goal of this project was to see how well SQFT predicts residential energy usage, and how much the model improves with housing type, census region, year built and main heating fuel. SQFT is a strong predictor on its own, but it leaves a lot out.
 
-The SQFT model had an adjusted R\^2 of 0.340, while the number of occupants model only had an adjusted R\^2 of 0.088. The multilinear model performed the best with an adjusted R\^2 of 0.363, and the ANOVA showed this improvement was statistically significant. However, adding number of occupants only reduced the RSS by about 3.5%, so the improvement is small.
+The SQFT model had an adjusted R^2^ of 0.340. The full multi-linear model raised it to 0.629 and reduced the RSS by about 44%. This is a large improvement, not just a statistically significant one.
 
-This finding supports the current ways of estimating energy usage by SQFT used by the EIA.
+Main heating fuel was the most useful addition. Homes heated with electricity use about 39% fewer BTUs on site than similar homes heated with natural gas. Housing type also matters after accounting for size. An apartment in a large building uses about 39% less energy than a detached house with the same SQFT, likely because shared walls reduce heating and cooling loss. Newer homes use less energy, with homes built since 2016 using about 22% less than homes built before 1950.
+
+This suggests that estimating energy usage by SQFT alone, as in the EIA's square footage bands, misses a lot of variation. Knowing how a home is heated, what type of home it is, and when it was built gives a much better estimate.
 
 ### Limitations
 
-The residuals were slightly left skewed, with a long tail of households using much less energy than predicted. In addition, number of household members is top-coded at 7, so larger households are grouped together.
+The residuals were slightly left skewed, with a long tail of households using much less energy than predicted. Square footage is respondent reported and often rounded, which shows up as vertical stripes in the SQFT model residual plot.
 
-Even the best model only explains about 36% of the variation in energy usage, so there are other important factors not included in these models.
+TOTALBTU only counts electricity, natural gas, propane and fuel oil. Homes heated with wood look like they use much less energy than they really do. TOTALBTU also measures energy used at the home, not at the power plant, so electric homes look more efficient than they would in a source energy or carbon comparison.
+
+Even the best model explains about 63% of the variation in energy usage, so there are other factors not included, such as number of occupants, insulation and climate.
 
 ### Future Research
 
-In the future, I would like to add housing unit type and census region to the model, since climate and type of home likely have a large effect on energy usage. It would also be interesting to repeat this analysis with the 2024 RECS once total BTU data is available.
+In the future, I would like to use climate data, like heating and cooling degree days, instead of broad census regions. It would also be interesting to repeat this analysis with the 2024 RECS once total BTU data is available.
 
 ## References
 
