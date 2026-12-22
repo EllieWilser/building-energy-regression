@@ -3496,6 +3496,7 @@ window.onload = function() {
   </ul></li>
   <li><a href="#linear-models" id="toc-linear-models" class="nav-link" data-scroll-target="#linear-models">Linear Models</a>
   <ul class="collapse">
+  <li><a href="#survey-design" id="toc-survey-design" class="nav-link" data-scroll-target="#survey-design">Survey Design</a></li>
   <li><a href="#model-comparison" id="toc-model-comparison" class="nav-link" data-scroll-target="#model-comparison">Model Comparison</a></li>
   <li><a href="#checking-conditions" id="toc-checking-conditions" class="nav-link" data-scroll-target="#checking-conditions">Checking Conditions</a></li>
   </ul></li>
@@ -3540,9 +3541,10 @@ window.onload = function() {
 
 <section id="abstract" class="level2">
 <h2 class="anchored" data-anchor-id="abstract">Abstract</h2>
+<p>My analysis is motivated by finding ways to improve energy estimations using easy to find data points for large scale estimations. When estimating energy use for thousands of homes at once, detailed data like insulation, appliances and utility bills is usually not available. Square footage, housing type, location, year built and heating fuel are much easier to find.</p>
 <p>Square footage is the most common way to estimate how much energy a home uses. The U.S. Energy Information Administration (EIA) even reports consumption by square footage band. In this project I test how well SQFT predicts household energy use on its own, and how much the model improves when I add housing type, census region, year built and main heating fuel.</p>
-<p>I used the EIA’s 2020 Residential Energy Consumption Survey (RECS), which covers 18,496 U.S. households. After log transforming BTUs and SQFT, I built weighted linear models using the RECS sampling weights.</p>
-<p>SQFT alone has an adjusted R<sup>2</sup> of 0.340. Adding housing type and region raises it to 0.509, and adding year built and main heating fuel raises it to 0.629. The full multi-linear model reduces the RSS by about 44% compared to the SQFT model. Main heating fuel is the biggest single addition. Holding everything else constant, homes heated with electricity use about 39% fewer BTUs than homes heated with natural gas, and apartments in large buildings use about 39% less than detached single-family homes.</p>
+<p>I used the EIA’s 2020 Residential Energy Consumption Survey (RECS), which covers 18,496 U.S. households. After log transforming BTUs and SQFT, I built weighted linear models using the RECS sampling weights, and used the RECS replicate weights to get standard errors and p-values that account for the survey design.</p>
+<p>SQFT alone has an adjusted R<sup>2</sup> of 0.339. Adding housing type and region raises it to 0.509, and adding year built and main heating fuel raises it to 0.629. The full multi-linear model reduces the RSS by about 44% compared to the SQFT model. Main heating fuel is the biggest single addition. Holding everything else constant, homes heated with electricity use about 39% fewer BTUs than homes heated with natural gas, and apartments in large buildings use about 39% less than detached single-family homes.</p>
 </section>
 <section id="research-question" class="level2">
 <h2 class="anchored" data-anchor-id="research-question">Research Question</h2>
@@ -3554,12 +3556,14 @@ window.onload = function() {
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(dplyr)</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(ggplot2)</span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>raw_recs <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(<span class="st">&quot;https://www.eia.gov/consumption/residential/data/2020/csv/recs2020_public_v7.csv&quot;</span>)</span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>recs <span class="ot">&lt;-</span> raw_recs <span class="sc">|&gt;</span></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(DOEID, TOTALBTU, SQFTEST, TYPEHUQ, REGIONC, YEARMADERANGE, FUELHEAT, NWEIGHT) <span class="sc">|&gt;</span></span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(<span class="sc">!</span><span class="fu">is.na</span>(TOTALBTU), SQFTEST <span class="sc">&gt;</span> <span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(survey)</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>raw_recs <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(<span class="st">&quot;https://www.eia.gov/consumption/residential/data/2020/csv/recs2020_public_v7.csv&quot;</span>)</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>recs <span class="ot">&lt;-</span> raw_recs <span class="sc">|&gt;</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(DOEID, TOTALBTU, SQFTEST, TYPEHUQ, REGIONC, YEARMADERANGE, FUELHEAT, NWEIGHT,</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>         <span class="fu">num_range</span>(<span class="st">&quot;NWEIGHT&quot;</span>, <span class="dv">1</span><span class="sc">:</span><span class="dv">60</span>)) <span class="sc">|&gt;</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(<span class="sc">!</span><span class="fu">is.na</span>(TOTALBTU), SQFTEST <span class="sc">&gt;</span> <span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <section id="variable-descriptions" class="level3">
 <h3 class="anchored" data-anchor-id="variable-descriptions">Variable Descriptions</h3>
@@ -3637,6 +3641,13 @@ window.onload = function() {
 <td>Survey weight</td>
 <td>Households</td>
 </tr>
+<tr class="odd">
+<td>NWEIGHT1-NWEIGHT60</td>
+<td>Jackknife replicate weights, used to estimate standard errors</td>
+<td>Numerical</td>
+<td>Survey weight</td>
+<td>Households</td>
+</tr>
 </tbody>
 </table>
 </section>
@@ -3645,10 +3656,10 @@ window.onload = function() {
 <h2 class="anchored" data-anchor-id="data-cleaning-and-exploratory-data-analysis">Data Cleaning and Exploratory Data Analysis</h2>
 <section id="missing-values" class="level3">
 <h3 class="anchored" data-anchor-id="missing-values">Missing Values</h3>
-<p>I will start by doing basic data cleaning and preparation. In the RECS survey, negative numbers symbolize missing values, so I will convert all negative numbers to NA. The one exception is FUELHEAT. A value of -2 means the home has no heating equipment, which is real information and not missing. I leave FUELHEAT out of this step so those 751 homes are not dropped.</p>
+<p>I will start by doing basic data cleaning and preparation. In the RECS survey, negative numbers symbolize missing values, so I will convert all negative numbers to NA. The one exception is FUELHEAT. A value of -2 means the home has no heating equipment, which is real information and not missing. I leave FUELHEAT out of this step so those 751 homes are not dropped. I also leave the weights out of this step so they are not changed.</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>recs <span class="ot">&lt;-</span> recs <span class="sc">|&gt;</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.numeric) <span class="sc">&amp;</span> <span class="sc">!</span>FUELHEAT, <span class="sc">~</span> <span class="fu">ifelse</span>(. <span class="sc">&lt;</span> <span class="dv">0</span>, <span class="cn">NA</span>, .)))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.numeric) <span class="sc">&amp;</span> <span class="sc">!</span>FUELHEAT <span class="sc">&amp;</span> <span class="sc">!</span><span class="fu">starts_with</span>(<span class="st">&quot;NWEIGHT&quot;</span>), <span class="sc">~</span> <span class="fu">ifelse</span>(. <span class="sc">&lt;</span> <span class="dv">0</span>, <span class="cn">NA</span>, .)))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 <section id="categorical-variables" class="level3">
@@ -3859,76 +3870,90 @@ Before 1950   1950-1959   1960-1969   1970-1979   1980-1989   1990-1999
 <span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>m3 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region <span class="sc">+</span> year_built, <span class="at">weights =</span> NWEIGHT)</span>
 <span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>m4 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region <span class="sc">+</span> heat_fuel, <span class="at">weights =</span> NWEIGHT)</span>
 <span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a>m5 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region <span class="sc">+</span> year_built <span class="sc">+</span> heat_fuel,</span>
-<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>         <span class="at">weights =</span> NWEIGHT)</span>
-<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(m1)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>         <span class="at">weights =</span> NWEIGHT)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<section id="survey-design" class="level3">
+<h3 class="anchored" data-anchor-id="survey-design">Survey Design</h3>
+<p>RECS is not a simple random sample. The EIA selects households with a complex sample design, and the weights in <code>lm()</code> are treated as if some households were measured more precisely than others. That gives the right coefficients and R<sup>2</sup>, but the standard errors and p-values are not reliable.</p>
+<p>To fix this, I use the 60 replicate weights the EIA provides with the R <code>survey</code> package, following the EIA’s <a href="https://www.eia.gov/consumption/residential/data/2020/pdf/microdata-guide.pdf">microdata guide</a>. The survey models give the same coefficients as the <code>lm()</code> models, but their standard errors and p-values account for the survey design. I use the <code>lm()</code> models for adjusted R<sup>2</sup> and RSS, and the survey models for p-values.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb26"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a>recs_design <span class="ot">&lt;-</span> <span class="fu">svrepdesign</span>(<span class="at">data =</span> recs, <span class="at">weights =</span> <span class="sc">~</span>NWEIGHT,</span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a>                           <span class="at">repweights =</span> <span class="st">&quot;NWEIGHT[0-9]+&quot;</span>, <span class="at">type =</span> <span class="st">&quot;JK1&quot;</span>,</span>
+<span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a>                           <span class="at">combined.weights =</span> <span class="cn">TRUE</span>, <span class="at">scale =</span> <span class="dv">59</span><span class="sc">/</span><span class="dv">60</span>, <span class="at">mse =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a>svy_m1 <span class="ot">&lt;-</span> <span class="fu">svyglm</span>(log_btu <span class="sc">~</span> log_sqft, <span class="at">design =</span> recs_design)</span>
+<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a>svy_m2 <span class="ot">&lt;-</span> <span class="fu">svyglm</span>(log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region, <span class="at">design =</span> recs_design)</span>
+<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a>svy_m5 <span class="ot">&lt;-</span> <span class="fu">svyglm</span>(log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region <span class="sc">+</span> year_built <span class="sc">+</span> heat_fuel,</span>
+<span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a>                 <span class="at">design =</span> recs_design)</span>
+<span id="cb26-9"><a href="#cb26-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-10"><a href="#cb26-10" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(svy_m1)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>
 Call:
-lm(formula = log_btu ~ log_sqft, data = recs, weights = NWEIGHT)
+svyglm(formula = log_btu ~ log_sqft, design = recs_design)
 
-Weighted Residuals:
-    Min      1Q  Median      3Q     Max 
--406.50  -22.51    5.35   28.72  206.80 
+Survey design:
+svrepdesign.default(data = recs, weights = ~NWEIGHT, repweights = &quot;NWEIGHT[0-9]+&quot;, 
+    type = &quot;JK1&quot;, combined.weights = TRUE, scale = 59/60, mse = TRUE)
 
 Coefficients:
             Estimate Std. Error t value Pr(&gt;|t|)    
-(Intercept) 5.345041   0.058533   91.32   &lt;2e-16 ***
-log_sqft    0.784159   0.008042   97.50   &lt;2e-16 ***
+(Intercept) 5.345041   0.066486   80.39   &lt;2e-16 ***
+log_sqft    0.784159   0.009028   86.86   &lt;2e-16 ***
 ---
 Signif. codes:  0 &#39;***&#39; 0.001 &#39;**&#39; 0.01 &#39;*&#39; 0.05 &#39;.&#39; 0.1 &#39; &#39; 1
 
-Residual standard error: 45.59 on 18494 degrees of freedom
-Multiple R-squared:  0.3395,    Adjusted R-squared:  0.3395 
-F-statistic:  9507 on 1 and 18494 DF,  p-value: &lt; 2.2e-16</code></pre>
+(Dispersion parameter for gaussian family taken to be 0.311138)
+
+Number of Fisher Scoring iterations: 2</code></pre>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(m5)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb28"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(svy_m5)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>
 Call:
-lm(formula = log_btu ~ log_sqft + housing_type + region + year_built + 
-    heat_fuel, data = recs, weights = NWEIGHT)
+svyglm(formula = log_btu ~ log_sqft + housing_type + region + 
+    year_built + heat_fuel, design = recs_design)
 
-Weighted Residuals:
-    Min      1Q  Median      3Q     Max 
--389.31  -15.54    2.32   19.24  181.78 
+Survey design:
+svrepdesign.default(data = recs, weights = ~NWEIGHT, repweights = &quot;NWEIGHT[0-9]+&quot;, 
+    type = &quot;JK1&quot;, combined.weights = TRUE, scale = 59/60, mse = TRUE)
 
 Coefficients:
                                     Estimate Std. Error t value Pr(&gt;|t|)    
-(Intercept)                         7.845781   0.061564 127.440  &lt; 2e-16 ***
-log_sqft                            0.506408   0.008160  62.057  &lt; 2e-16 ***
-housing_typeMobile home             0.024823   0.014591   1.701   0.0889 .  
-housing_typeSingle-family attached -0.208336   0.013506 -15.425  &lt; 2e-16 ***
-housing_typeApartment (2-4 units)  -0.246378   0.013291 -18.537  &lt; 2e-16 ***
-housing_typeApartment (5+ units)   -0.487724   0.010663 -45.741  &lt; 2e-16 ***
-regionMidwest                       0.064028   0.010434   6.137 8.61e-10 ***
-regionSouth                        -0.106644   0.010216 -10.439  &lt; 2e-16 ***
-regionWest                         -0.243167   0.010620 -22.898  &lt; 2e-16 ***
-year_built1950-1959                -0.030636   0.012394  -2.472   0.0135 *  
-year_built1960-1969                -0.050684   0.012328  -4.111 3.95e-05 ***
-year_built1970-1979                -0.048761   0.011345  -4.298 1.73e-05 ***
-year_built1980-1989                -0.092073   0.011834  -7.781 7.59e-15 ***
-year_built1990-1999                -0.093303   0.011798  -7.908 2.76e-15 ***
-year_built2000-2009                -0.115075   0.012095  -9.514  &lt; 2e-16 ***
-year_built2010-2015                -0.187343   0.016942 -11.058  &lt; 2e-16 ***
-year_built2016-2020                -0.246623   0.018246 -13.516  &lt; 2e-16 ***
-heat_fuelElectricity               -0.496539   0.007656 -64.855  &lt; 2e-16 ***
-heat_fuelPropane                   -0.068491   0.015770  -4.343 1.41e-05 ***
-heat_fuelFuel oil                   0.076281   0.016993   4.489 7.20e-06 ***
-heat_fuelWood or other             -0.732349   0.023033 -31.795  &lt; 2e-16 ***
-heat_fuelNo heating                -0.541421   0.015503 -34.924  &lt; 2e-16 ***
+(Intercept)                         7.845781   0.064955 120.788  &lt; 2e-16 ***
+log_sqft                            0.506408   0.008493  59.629  &lt; 2e-16 ***
+housing_typeMobile home             0.024823   0.019584   1.268 0.212686    
+housing_typeSingle-family attached -0.208336   0.015088 -13.808  &lt; 2e-16 ***
+housing_typeApartment (2-4 units)  -0.246378   0.018902 -13.034 1.34e-15 ***
+housing_typeApartment (5+ units)   -0.487724   0.012780 -38.164  &lt; 2e-16 ***
+regionMidwest                       0.064028   0.011413   5.610 1.95e-06 ***
+regionSouth                        -0.106644   0.012641  -8.436 3.08e-10 ***
+regionWest                         -0.243167   0.010823 -22.468  &lt; 2e-16 ***
+year_built1950-1959                -0.030636   0.012482  -2.454 0.018805 *  
+year_built1960-1969                -0.050684   0.016229  -3.123 0.003416 ** 
+year_built1970-1979                -0.048761   0.012465  -3.912 0.000367 ***
+year_built1980-1989                -0.092073   0.015965  -5.767 1.19e-06 ***
+year_built1990-1999                -0.093303   0.012140  -7.686 2.96e-09 ***
+year_built2000-2009                -0.115075   0.014487  -7.943 1.35e-09 ***
+year_built2010-2015                -0.187343   0.018403 -10.180 2.07e-12 ***
+year_built2016-2020                -0.246623   0.019231 -12.825 2.22e-15 ***
+heat_fuelElectricity               -0.496539   0.010408 -47.709  &lt; 2e-16 ***
+heat_fuelPropane                   -0.068491   0.014531  -4.714 3.23e-05 ***
+heat_fuelFuel oil                   0.076281   0.014219   5.365 4.23e-06 ***
+heat_fuelWood or other             -0.732349   0.026962 -27.162  &lt; 2e-16 ***
+heat_fuelNo heating                -0.541421   0.023851 -22.700  &lt; 2e-16 ***
 ---
 Signif. codes:  0 &#39;***&#39; 0.001 &#39;**&#39; 0.01 &#39;*&#39; 0.05 &#39;.&#39; 0.1 &#39; &#39; 1
 
-Residual standard error: 34.15 on 18474 degrees of freedom
-Multiple R-squared:  0.6298,    Adjusted R-squared:  0.6293 
-F-statistic:  1496 on 21 and 18474 DF,  p-value: &lt; 2.2e-16</code></pre>
+(Dispersion parameter for gaussian family taken to be 0.1744148)
+
+Number of Fisher Scoring iterations: 2</code></pre>
 </div>
 </div>
 <p>Since both BTUs and SQFT are logged, the SQFT coefficient in the full model means a 1% increase in SQFT is associated with about a 0.5% increase in BTUs. For the categorical variables, I convert each coefficient to a percent difference from the reference group.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>pct <span class="ot">&lt;-</span> <span class="fu">round</span>((<span class="fu">exp</span>(<span class="fu">coef</span>(m5)[<span class="sc">-</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>)]) <span class="sc">-</span> <span class="dv">1</span>) <span class="sc">*</span> <span class="dv">100</span>, <span class="dv">1</span>)</span>
-<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a><span class="fu">data.frame</span>(<span class="at">Term =</span> <span class="fu">names</span>(pct), <span class="at">Percent_difference =</span> pct, <span class="at">row.names =</span> <span class="cn">NULL</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb30"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a>pct <span class="ot">&lt;-</span> <span class="fu">round</span>((<span class="fu">exp</span>(<span class="fu">coef</span>(m5)[<span class="sc">-</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>)]) <span class="sc">-</span> <span class="dv">1</span>) <span class="sc">*</span> <span class="dv">100</span>, <span class="dv">1</span>)</span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="fu">data.frame</span>(<span class="at">Term =</span> <span class="fu">names</span>(pct), <span class="at">Percent_difference =</span> pct, <span class="at">row.names =</span> <span class="cn">NULL</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <div data-pagedtable="false">
   <script data-pagedtable-source type="application/json">
@@ -3947,25 +3972,26 @@ F-statistic:  1496 on 21 and 18474 DF,  p-value: &lt; 2.2e-16</code></pre>
 </ul>
 <p>The electricity result makes sense because RECS measures energy used at the home. Electric heat, especially heat pumps, delivers more heat per BTU on site than burning gas. The energy lost at the power plant is not counted.</p>
 <p><strong>Year built.</strong> Energy use goes down steadily for newer homes. Compared to homes built before 1950, homes built in 2000-2009 use about 11% less energy, and homes built in 2016-2020 use about 22% less.</p>
-<p><strong>Housing type.</strong> Compared to detached single-family homes, attached homes use about 19% less, apartments in 2-4 unit buildings use about 22% less, and apartments in 5+ unit buildings use about 39% less. Mobile homes are no longer significantly different (p = 0.09).</p>
+<p><strong>Housing type.</strong> Compared to detached single-family homes, attached homes use about 19% less, apartments in 2-4 unit buildings use about 22% less, and apartments in 5+ unit buildings use about 39% less. Mobile homes are no longer significantly different (p = 0.21).</p>
 <p><strong>Region.</strong> Compared to the Northeast, the Midwest uses about 7% more, the South about 10% less, and the West about 22% less. These differences are smaller than in m2, because some of the regional difference was really a difference in heating fuel.</p>
+</section>
 <section id="model-comparison" class="level3">
 <h3 class="anchored" data-anchor-id="model-comparison">Model Comparison</h3>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb30"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a>models <span class="ot">&lt;-</span> <span class="fu">list</span>(m1, m2, m3, m4, m5)</span>
-<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a>model_comparison <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
-<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">Model =</span> <span class="fu">c</span>(<span class="st">&quot;m1: log(SQFT)&quot;</span>,</span>
-<span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m2: m1 + Housing type + Region&quot;</span>,</span>
-<span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m3: m2 + Year built&quot;</span>,</span>
-<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m4: m2 + Heating fuel&quot;</span>,</span>
-<span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m5: m2 + Year built + Heating fuel&quot;</span>),</span>
-<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">Adj_R_squared =</span> <span class="fu">sapply</span>(models, <span class="cf">function</span>(m) <span class="fu">summary</span>(m)<span class="sc">$</span>adj.r.squared),</span>
-<span id="cb30-9"><a href="#cb30-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">RSS =</span> <span class="fu">sapply</span>(models, deviance),</span>
-<span id="cb30-10"><a href="#cb30-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">Observations =</span> <span class="fu">sapply</span>(models, nobs)</span>
-<span id="cb30-11"><a href="#cb30-11" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb30-12"><a href="#cb30-12" aria-hidden="true" tabindex="-1"></a>model_comparison<span class="sc">$</span>Adj_R_squared <span class="ot">&lt;-</span> <span class="fu">round</span>(model_comparison<span class="sc">$</span>Adj_R_squared, <span class="dv">3</span>)</span>
-<span id="cb30-13"><a href="#cb30-13" aria-hidden="true" tabindex="-1"></a>model_comparison<span class="sc">$</span>RSS <span class="ot">&lt;-</span> <span class="fu">round</span>(model_comparison<span class="sc">$</span>RSS)</span>
-<span id="cb30-14"><a href="#cb30-14" aria-hidden="true" tabindex="-1"></a>model_comparison</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a>models <span class="ot">&lt;-</span> <span class="fu">list</span>(m1, m2, m3, m4, m5)</span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a>model_comparison <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">Model =</span> <span class="fu">c</span>(<span class="st">&quot;m1: log(SQFT)&quot;</span>,</span>
+<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m2: m1 + Housing type + Region&quot;</span>,</span>
+<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m3: m2 + Year built&quot;</span>,</span>
+<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m4: m2 + Heating fuel&quot;</span>,</span>
+<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m5: m2 + Year built + Heating fuel&quot;</span>),</span>
+<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">Adj_R_squared =</span> <span class="fu">sapply</span>(models, <span class="cf">function</span>(m) <span class="fu">summary</span>(m)<span class="sc">$</span>adj.r.squared),</span>
+<span id="cb31-9"><a href="#cb31-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">RSS =</span> <span class="fu">sapply</span>(models, deviance),</span>
+<span id="cb31-10"><a href="#cb31-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">Observations =</span> <span class="fu">sapply</span>(models, nobs)</span>
+<span id="cb31-11"><a href="#cb31-11" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb31-12"><a href="#cb31-12" aria-hidden="true" tabindex="-1"></a>model_comparison<span class="sc">$</span>Adj_R_squared <span class="ot">&lt;-</span> <span class="fu">round</span>(model_comparison<span class="sc">$</span>Adj_R_squared, <span class="dv">3</span>)</span>
+<span id="cb31-13"><a href="#cb31-13" aria-hidden="true" tabindex="-1"></a>model_comparison<span class="sc">$</span>RSS <span class="ot">&lt;-</span> <span class="fu">round</span>(model_comparison<span class="sc">$</span>RSS)</span>
+<span id="cb31-14"><a href="#cb31-14" aria-hidden="true" tabindex="-1"></a>model_comparison</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <div data-pagedtable="false">
   <script data-pagedtable-source type="application/json">
@@ -3973,31 +3999,52 @@ F-statistic:  1496 on 21 and 18474 DF,  p-value: &lt; 2.2e-16</code></pre>
   </script>
 </div>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="fu">anova</span>(m1, m2, m5)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output-display">
-<div data-pagedtable="false">
-  <script data-pagedtable-source type="application/json">
-{"columns":[{"label":[""],"name":["_rn_"],"type":[""],"align":["left"]},{"label":["Res.Df"],"name":[1],"type":["dbl"],"align":["right"]},{"label":["RSS"],"name":[2],"type":["dbl"],"align":["right"]},{"label":["Df"],"name":[3],"type":["dbl"],"align":["right"]},{"label":["Sum of Sq"],"name":[4],"type":["dbl"],"align":["right"]},{"label":["F"],"name":[5],"type":["dbl"],"align":["right"]},{"label":["Pr(>F)"],"name":[6],"type":["dbl"],"align":["right"]}],"data":[{"1":"18494","2":"38434579","3":"NA","4":"NA","5":"NA","6":"NA","_rn_":"1"},{"1":"18487","2":"28542630","3":"7","4":"9891949","5":"1211.6928","6":"0","_rn_":"2"},{"1":"18474","2":"21545285","3":"13","4":"6997345","5":"461.5286","6":"0","_rn_":"3"}],"options":{"columns":{"min":{},"max":[10]},"rows":{"min":[10],"max":[10]},"pages":{}}}
-  </script>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb32"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Does each step improve the model? (design-based Wald tests)</span></span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="fu">regTermTest</span>(svy_m2, <span class="sc">~</span> housing_type <span class="sc">+</span> region)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Wald test for housing_type region
+ in svyglm(formula = log_btu ~ log_sqft + housing_type + region, 
+    design = recs_design)
+F =  1115.901  on  7  and  51  df: p= &lt; 2.22e-16 </code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb34"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="fu">regTermTest</span>(svy_m5, <span class="sc">~</span> year_built <span class="sc">+</span> heat_fuel)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Wald test for year_built heat_fuel
+ in svyglm(formula = log_btu ~ log_sqft + housing_type + region + 
+    year_built + heat_fuel, design = recs_design)
+F =  424.0193  on  13  and  38  df: p= &lt; 2.22e-16 </code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb36"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="fu">regTermTest</span>(svy_m5, <span class="sc">~</span> year_built)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Wald test for year_built
+ in svyglm(formula = log_btu ~ log_sqft + housing_type + region + 
+    year_built + heat_fuel, design = recs_design)
+F =  28.89482  on  8  and  38  df: p= 7.0098e-14 </code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb38"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a><span class="fu">regTermTest</span>(svy_m5, <span class="sc">~</span> heat_fuel)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Wald test for heat_fuel
+ in svyglm(formula = log_btu ~ log_sqft + housing_type + region + 
+    year_built + heat_fuel, design = recs_design)
+F =  563.1682  on  5  and  38  df: p= &lt; 2.22e-16 </code></pre>
 </div>
 </div>
-</div>
-<p>All five models use the same 18,496 households, so the comparisons are fair. Housing type and region raise the adjusted R<sup>2</sup> from 0.340 to 0.509. On top of that, heating fuel is the biggest single gain, raising it to 0.624. Year built adds less, raising m2 to 0.522 on its own. The full model has an adjusted R<sup>2</sup> of 0.629.</p>
-<p>The ANOVA shows each step is a significant improvement. Compared to the SQFT model, the full model reduces the RSS by about 44%.</p>
+<p>All five models use the same 18,496 households, so the comparisons are fair. Housing type and region raise the adjusted R<sup>2</sup> from 0.339 to 0.509. On top of that, heating fuel is the biggest single gain, raising it to 0.624. Year built adds less, raising m2 to 0.522 on its own. The full model has an adjusted R<sup>2</sup> of 0.629.</p>
+<p>Since the survey models do not have an RSS, I test each step with a Wald test instead of an ANOVA. The tests show each step is a significant improvement, and year built and heating fuel are each significant on their own. Compared to the SQFT model, the full model reduces the RSS by about 44%.</p>
 </section>
 <section id="checking-conditions" class="level3">
 <h3 class="anchored" data-anchor-id="checking-conditions">Checking Conditions</h3>
 <p>Linear regression assumes a linear relationship, nearly normal residuals, constant variability of residuals, and independent observations. I check these for the SQFT model (m1) and the full model (m5).</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb32"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a>diag_data_m1 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">fitted =</span> <span class="fu">fitted</span>(m1), <span class="at">residuals =</span> <span class="fu">resid</span>(m1))</span>
-<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a>diag_data_m5 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">fitted =</span> <span class="fu">fitted</span>(m5), <span class="at">residuals =</span> <span class="fu">resid</span>(m5))</span>
-<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(fitted, residuals)) <span class="sc">+</span></span>
-<span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
-<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_hline</span>(<span class="at">yintercept =</span> <span class="dv">0</span>, <span class="at">linetype =</span> <span class="st">&quot;dashed&quot;</span>, <span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
-<span id="cb32-7"><a href="#cb32-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Residuals vs. Fitted Values (m1)&quot;</span>,</span>
-<span id="cb32-8"><a href="#cb32-8" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Fitted log(BTU)&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Residuals&quot;</span>) <span class="sc">+</span></span>
-<span id="cb32-9"><a href="#cb32-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb40"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a>diag_data_m1 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">fitted =</span> <span class="fu">fitted</span>(m1), <span class="at">residuals =</span> <span class="fu">resid</span>(m1))</span>
+<span id="cb40-2"><a href="#cb40-2" aria-hidden="true" tabindex="-1"></a>diag_data_m5 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">fitted =</span> <span class="fu">fitted</span>(m5), <span class="at">residuals =</span> <span class="fu">resid</span>(m5))</span>
+<span id="cb40-3"><a href="#cb40-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb40-4"><a href="#cb40-4" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(fitted, residuals)) <span class="sc">+</span></span>
+<span id="cb40-5"><a href="#cb40-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
+<span id="cb40-6"><a href="#cb40-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_hline</span>(<span class="at">yintercept =</span> <span class="dv">0</span>, <span class="at">linetype =</span> <span class="st">&quot;dashed&quot;</span>, <span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
+<span id="cb40-7"><a href="#cb40-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Residuals vs. Fitted Values (m1)&quot;</span>,</span>
+<span id="cb40-8"><a href="#cb40-8" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Fitted log(BTU)&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Residuals&quot;</span>) <span class="sc">+</span></span>
+<span id="cb40-9"><a href="#cb40-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <div>
 <figure class="figure">
@@ -4005,10 +4052,10 @@ F-statistic:  1496 on 21 and 18474 DF,  p-value: &lt; 2.2e-16</code></pre>
 </figure>
 </div>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb33"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(residuals)) <span class="sc">+</span></span>
-<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">bins =</span> <span class="dv">50</span>) <span class="sc">+</span></span>
-<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Distribution of Residuals (m1)&quot;</span>, <span class="at">x =</span> <span class="st">&quot;Residuals&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Count&quot;</span>) <span class="sc">+</span></span>
-<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb41"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(residuals)) <span class="sc">+</span></span>
+<span id="cb41-2"><a href="#cb41-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">bins =</span> <span class="dv">50</span>) <span class="sc">+</span></span>
+<span id="cb41-3"><a href="#cb41-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Distribution of Residuals (m1)&quot;</span>, <span class="at">x =</span> <span class="st">&quot;Residuals&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Count&quot;</span>) <span class="sc">+</span></span>
+<span id="cb41-4"><a href="#cb41-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <div>
 <figure class="figure">
@@ -4016,12 +4063,12 @@ F-statistic:  1496 on 21 and 18474 DF,  p-value: &lt; 2.2e-16</code></pre>
 </figure>
 </div>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb34"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(<span class="at">sample =</span> residuals)) <span class="sc">+</span></span>
-<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
-<span id="cb34-3"><a href="#cb34-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq_line</span>(<span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
-<span id="cb34-4"><a href="#cb34-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Normal Q-Q Plot of Residuals (m1)&quot;</span>,</span>
-<span id="cb34-5"><a href="#cb34-5" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Theoretical quantiles&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Sample quantiles&quot;</span>) <span class="sc">+</span></span>
-<span id="cb34-6"><a href="#cb34-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb42"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(<span class="at">sample =</span> residuals)) <span class="sc">+</span></span>
+<span id="cb42-2"><a href="#cb42-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
+<span id="cb42-3"><a href="#cb42-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq_line</span>(<span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
+<span id="cb42-4"><a href="#cb42-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Normal Q-Q Plot of Residuals (m1)&quot;</span>,</span>
+<span id="cb42-5"><a href="#cb42-5" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Theoretical quantiles&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Sample quantiles&quot;</span>) <span class="sc">+</span></span>
+<span id="cb42-6"><a href="#cb42-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <div>
 <figure class="figure">
@@ -4029,12 +4076,12 @@ F-statistic:  1496 on 21 and 18474 DF,  p-value: &lt; 2.2e-16</code></pre>
 </figure>
 </div>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb35"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(fitted, residuals)) <span class="sc">+</span></span>
-<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
-<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_hline</span>(<span class="at">yintercept =</span> <span class="dv">0</span>, <span class="at">linetype =</span> <span class="st">&quot;dashed&quot;</span>, <span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
-<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Residuals vs. Fitted Values (m5)&quot;</span>,</span>
-<span id="cb35-5"><a href="#cb35-5" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Fitted log(BTU)&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Residuals&quot;</span>) <span class="sc">+</span></span>
-<span id="cb35-6"><a href="#cb35-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb43"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(fitted, residuals)) <span class="sc">+</span></span>
+<span id="cb43-2"><a href="#cb43-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
+<span id="cb43-3"><a href="#cb43-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_hline</span>(<span class="at">yintercept =</span> <span class="dv">0</span>, <span class="at">linetype =</span> <span class="st">&quot;dashed&quot;</span>, <span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
+<span id="cb43-4"><a href="#cb43-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Residuals vs. Fitted Values (m5)&quot;</span>,</span>
+<span id="cb43-5"><a href="#cb43-5" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Fitted log(BTU)&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Residuals&quot;</span>) <span class="sc">+</span></span>
+<span id="cb43-6"><a href="#cb43-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <div>
 <figure class="figure">
@@ -4042,10 +4089,10 @@ F-statistic:  1496 on 21 and 18474 DF,  p-value: &lt; 2.2e-16</code></pre>
 </figure>
 </div>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb36"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(residuals)) <span class="sc">+</span></span>
-<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">bins =</span> <span class="dv">50</span>) <span class="sc">+</span></span>
-<span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Distribution of Residuals (m5)&quot;</span>, <span class="at">x =</span> <span class="st">&quot;Residuals&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Count&quot;</span>) <span class="sc">+</span></span>
-<span id="cb36-4"><a href="#cb36-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb44"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(residuals)) <span class="sc">+</span></span>
+<span id="cb44-2"><a href="#cb44-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">bins =</span> <span class="dv">50</span>) <span class="sc">+</span></span>
+<span id="cb44-3"><a href="#cb44-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Distribution of Residuals (m5)&quot;</span>, <span class="at">x =</span> <span class="st">&quot;Residuals&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Count&quot;</span>) <span class="sc">+</span></span>
+<span id="cb44-4"><a href="#cb44-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <div>
 <figure class="figure">
@@ -4053,12 +4100,12 @@ F-statistic:  1496 on 21 and 18474 DF,  p-value: &lt; 2.2e-16</code></pre>
 </figure>
 </div>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb37"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(<span class="at">sample =</span> residuals)) <span class="sc">+</span></span>
-<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
-<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq_line</span>(<span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
-<span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Normal Q-Q Plot of Residuals (m5)&quot;</span>,</span>
-<span id="cb37-5"><a href="#cb37-5" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Theoretical quantiles&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Sample quantiles&quot;</span>) <span class="sc">+</span></span>
-<span id="cb37-6"><a href="#cb37-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb45"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(<span class="at">sample =</span> residuals)) <span class="sc">+</span></span>
+<span id="cb45-2"><a href="#cb45-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
+<span id="cb45-3"><a href="#cb45-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq_line</span>(<span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
+<span id="cb45-4"><a href="#cb45-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Normal Q-Q Plot of Residuals (m5)&quot;</span>,</span>
+<span id="cb45-5"><a href="#cb45-5" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Theoretical quantiles&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Sample quantiles&quot;</span>) <span class="sc">+</span></span>
+<span id="cb45-6"><a href="#cb45-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <div>
 <figure class="figure">
@@ -4070,13 +4117,13 @@ F-statistic:  1496 on 21 and 18474 DF,  p-value: &lt; 2.2e-16</code></pre>
 <p>From the plots above it can be seen that both models meet the linearity condition. The residuals are randomly spread around zero and there is no curved pattern. The vertical stripes in the SQFT model residual plot come from square footage being reported in rounded values, not from a problem with the model.</p>
 <p>Both models also meet the constant variability condition. The spread of the residuals stays roughly the same across the fitted values, with only a slight narrowing at the highest fitted values.</p>
 <p>The residuals are not perfectly normal. The histograms and Q-Q plots show the residuals are slightly left skewed, with a long lower tail of households that use much less energy than predicted. However, the center of the distribution follows the normal line closely, and with over 18,000 observations, this skew is not a major concern.</p>
-<p>Lastly, the independence condition is met. The RECS households were randomly sampled and make up far less than 10% of all U.S. households, so the observations can be treated as independent.</p>
+<p>Lastly, the independence condition. RECS uses a complex sample design, so households are not selected completely independently of each other. Instead of assuming independence, I use the EIA’s replicate weights, which account for the sample design when calculating the standard errors and p-values.</p>
 </section>
 </section>
 <section id="conclusion" class="level2">
 <h2 class="anchored" data-anchor-id="conclusion">Conclusion</h2>
-<p>The goal of this project was to see how well SQFT predicts residential energy usage, and how much the model improves with housing type, census region, year built and main heating fuel. SQFT is a strong predictor on its own, but it leaves a lot out.</p>
-<p>The SQFT model had an adjusted R<sup>2</sup> of 0.340. The full multi-linear model raised it to 0.629 and reduced the RSS by about 44%. This is a large improvement, not just a statistically significant one.</p>
+<p>The goal of this project was to see how well SQFT predicts residential energy usage, and how much the model improves with housing type, census region, year built and main heating fuel. I wanted to find easy to find data points that improve large scale energy estimations. SQFT is a strong predictor on its own, but it leaves a lot out.</p>
+<p>The SQFT model had an adjusted R<sup>2</sup> of 0.339. The full multi-linear model raised it to 0.629 and reduced the RSS by about 44%. This is a large improvement, not just a statistically significant one.</p>
 <p>Main heating fuel was the most useful addition. Homes heated with electricity use about 39% fewer BTUs on site than similar homes heated with natural gas. Housing type also matters after accounting for size. An apartment in a large building uses about 39% less energy than a detached house with the same SQFT, likely because shared walls reduce heating and cooling loss. Newer homes use less energy, with homes built since 2016 using about 22% less than homes built before 1950.</p>
 <p>This suggests that estimating energy usage by SQFT alone, as in the EIA’s square footage bands, misses a lot of variation. Knowing how a home is heated, what type of home it is, and when it was built gives a much better estimate.</p>
 <section id="limitations" class="level3">
@@ -4551,360 +4598,387 @@ F-statistic:  1496 on 21 and 18474 DF,  p-value: &lt; 2.2e-16</code></pre>
     }
   });
   </script><div class="modal fade" id="quarto-embedded-source-code-modal" tabindex="-1" aria-labelledby="quarto-embedded-source-code-modal-label" aria-hidden="true"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="quarto-embedded-source-code-modal-label">Source Code</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb38" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> &quot;Residential Energy Consumption: What Drives Household BTUs Beyond Square Footage?&quot;</span></span>
-<span id="cb38-3"><a href="#cb38-3" aria-hidden="true" tabindex="-1"></a><span class="an">subtitle:</span><span class="co"> &quot;Weighted regression on the 2020 Residential Energy Consumption Survey&quot;</span></span>
-<span id="cb38-4"><a href="#cb38-4" aria-hidden="true" tabindex="-1"></a><span class="an">author:</span><span class="co"> &quot;Ellie Wilser&quot;</span></span>
-<span id="cb38-5"><a href="#cb38-5" aria-hidden="true" tabindex="-1"></a><span class="an">editor:</span><span class="co"> visual</span></span>
-<span id="cb38-6"><a href="#cb38-6" aria-hidden="true" tabindex="-1"></a><span class="an">format:</span></span>
-<span id="cb38-7"><a href="#cb38-7" aria-hidden="true" tabindex="-1"></a><span class="co">  html:</span></span>
-<span id="cb38-8"><a href="#cb38-8" aria-hidden="true" tabindex="-1"></a><span class="co">    theme: cosmo</span></span>
-<span id="cb38-9"><a href="#cb38-9" aria-hidden="true" tabindex="-1"></a><span class="co">    toc: true</span></span>
-<span id="cb38-10"><a href="#cb38-10" aria-hidden="true" tabindex="-1"></a><span class="co">    toc-location: left</span></span>
-<span id="cb38-11"><a href="#cb38-11" aria-hidden="true" tabindex="-1"></a><span class="co">    toc-depth: 3</span></span>
-<span id="cb38-12"><a href="#cb38-12" aria-hidden="true" tabindex="-1"></a><span class="co">    code-summary: &quot;Show code&quot;</span></span>
-<span id="cb38-13"><a href="#cb38-13" aria-hidden="true" tabindex="-1"></a><span class="co">    code-tools: true</span></span>
-<span id="cb38-14"><a href="#cb38-14" aria-hidden="true" tabindex="-1"></a><span class="co">    df-print: paged</span></span>
-<span id="cb38-15"><a href="#cb38-15" aria-hidden="true" tabindex="-1"></a><span class="co">    smooth-scroll: true</span></span>
-<span id="cb38-16"><a href="#cb38-16" aria-hidden="true" tabindex="-1"></a><span class="co">    embed-resources: true</span></span>
-<span id="cb38-17"><a href="#cb38-17" aria-hidden="true" tabindex="-1"></a><span class="an">execute:</span></span>
-<span id="cb38-18"><a href="#cb38-18" aria-hidden="true" tabindex="-1"></a><span class="co">  message: false</span></span>
-<span id="cb38-19"><a href="#cb38-19" aria-hidden="true" tabindex="-1"></a><span class="co">  warning: false</span></span>
-<span id="cb38-20"><a href="#cb38-20" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
-<span id="cb38-21"><a href="#cb38-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-22"><a href="#cb38-22" aria-hidden="true" tabindex="-1"></a><span class="fu">## Abstract</span></span>
-<span id="cb38-23"><a href="#cb38-23" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-24"><a href="#cb38-24" aria-hidden="true" tabindex="-1"></a>Square footage is the most common way to estimate how much energy a home uses. The U.S. Energy Information Administration (EIA) even reports consumption by square footage band. In this project I test how well SQFT predicts household energy use on its own, and how much the model improves when I add housing type, census region, year built and main heating fuel.</span>
-<span id="cb38-25"><a href="#cb38-25" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-26"><a href="#cb38-26" aria-hidden="true" tabindex="-1"></a>I used the EIA&#39;s 2020 Residential Energy Consumption Survey (RECS), which covers 18,496 U.S. households. After log transforming BTUs and SQFT, I built weighted linear models using the RECS sampling weights.</span>
-<span id="cb38-27"><a href="#cb38-27" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-28"><a href="#cb38-28" aria-hidden="true" tabindex="-1"></a>SQFT alone has an adjusted R^2^ of 0.340. Adding housing type and region raises it to 0.509, and adding year built and main heating fuel raises it to 0.629. The full multi-linear model reduces the RSS by about 44% compared to the SQFT model. Main heating fuel is the biggest single addition. Holding everything else constant, homes heated with electricity use about 39% fewer BTUs than homes heated with natural gas, and apartments in large buildings use about 39% less than detached single-family homes.</span>
-<span id="cb38-29"><a href="#cb38-29" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-30"><a href="#cb38-30" aria-hidden="true" tabindex="-1"></a><span class="fu">## Research Question</span></span>
-<span id="cb38-31"><a href="#cb38-31" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-32"><a href="#cb38-32" aria-hidden="true" tabindex="-1"></a>How well does square footage predict total annual energy consumption (BTUs) in U.S. households, and how much does a multi-linear model improve when I add housing type, census region, year built and main heating fuel?</span>
-<span id="cb38-33"><a href="#cb38-33" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-34"><a href="#cb38-34" aria-hidden="true" tabindex="-1"></a><span class="fu">## Data</span></span>
-<span id="cb38-35"><a href="#cb38-35" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-36"><a href="#cb38-36" aria-hidden="true" tabindex="-1"></a>The data comes from the <span class="co">[</span><span class="ot">2020 RECS</span><span class="co">](https://www.eia.gov/consumption/residential/data/2020/)</span>. Each case is one U.S. household. The EIA combines a household survey on the home and its equipment with a mandatory survey of each household&#39;s energy suppliers. This is an observational study, so I can only show associations, not causation.</span>
-<span id="cb38-37"><a href="#cb38-37" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-38"><a href="#cb38-38" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Data-Preparation}</span></span>
-<span id="cb38-39"><a href="#cb38-39" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-40"><a href="#cb38-40" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(dplyr)</span>
-<span id="cb38-41"><a href="#cb38-41" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(ggplot2)</span>
-<span id="cb38-42"><a href="#cb38-42" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-43"><a href="#cb38-43" aria-hidden="true" tabindex="-1"></a>raw_recs <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(<span class="st">&quot;https://www.eia.gov/consumption/residential/data/2020/csv/recs2020_public_v7.csv&quot;</span>)</span>
-<span id="cb38-44"><a href="#cb38-44" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-45"><a href="#cb38-45" aria-hidden="true" tabindex="-1"></a>recs <span class="ot">&lt;-</span> raw_recs <span class="sc">|&gt;</span></span>
-<span id="cb38-46"><a href="#cb38-46" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(DOEID, TOTALBTU, SQFTEST, TYPEHUQ, REGIONC, YEARMADERANGE, FUELHEAT, NWEIGHT) <span class="sc">|&gt;</span></span>
-<span id="cb38-47"><a href="#cb38-47" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(<span class="sc">!</span><span class="fu">is.na</span>(TOTALBTU), SQFTEST <span class="sc">&gt;</span> <span class="dv">0</span>)</span>
-<span id="cb38-48"><a href="#cb38-48" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-49"><a href="#cb38-49" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-50"><a href="#cb38-50" aria-hidden="true" tabindex="-1"></a><span class="fu">### Variable Descriptions</span></span>
-<span id="cb38-51"><a href="#cb38-51" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-52"><a href="#cb38-52" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Variable** | **Description** | **Type** | **Role** | **Units** <span class="pp">|</span></span>
-<span id="cb38-53"><a href="#cb38-53" aria-hidden="true" tabindex="-1"></a><span class="pp">|----|----|----|----|----|</span></span>
-<span id="cb38-54"><a href="#cb38-54" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> DOEID <span class="pp">|</span> Unique identifier for each household in the survey <span class="pp">|</span> Identifier <span class="pp">|</span> ID <span class="pp">|</span> None <span class="pp">|</span></span>
-<span id="cb38-55"><a href="#cb38-55" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> TOTALBTU <span class="pp">|</span> Total annual energy use (electricity, natural gas, propane, and fuel oil) <span class="pp">|</span> Numerical <span class="pp">|</span> Response <span class="pp">|</span> Thousand BTU <span class="pp">|</span></span>
-<span id="cb38-56"><a href="#cb38-56" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> SQFTEST <span class="pp">|</span> Respondent reported square footage of the housing unit <span class="pp">|</span> Numerical <span class="pp">|</span> Explanatory <span class="pp">|</span> Square feet <span class="pp">|</span></span>
-<span id="cb38-57"><a href="#cb38-57" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> TYPEHUQ <span class="pp">|</span> Housing unit type: 1 = mobile home, 2 = single-family detached, 3 = single-family attached, 4 = apartment in 2-4 unit building, 5 = apartment in 5+ unit building <span class="pp">|</span> Categorical <span class="pp">|</span> Explanatory <span class="pp">|</span> None <span class="pp">|</span></span>
-<span id="cb38-58"><a href="#cb38-58" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> REGIONC <span class="pp">|</span> Census region: Northeast, Midwest, South, or West <span class="pp">|</span> Categorical <span class="pp">|</span> Explanatory <span class="pp">|</span> None <span class="pp">|</span></span>
-<span id="cb38-59"><a href="#cb38-59" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> YEARMADERANGE <span class="pp">|</span> Year range the home was built: 1 = before 1950, 2 = 1950-1959, 3 = 1960-1969, 4 = 1970-1979, 5 = 1980-1989, 6 = 1990-1999, 7 = 2000-2009, 8 = 2010-2015, 9 = 2016-2020 <span class="pp">|</span> Categorical <span class="pp">|</span> Explanatory <span class="pp">|</span> None <span class="pp">|</span></span>
-<span id="cb38-60"><a href="#cb38-60" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> FUELHEAT <span class="pp">|</span> Main space heating fuel: 1 = natural gas, 2 = propane, 3 = fuel oil, 5 = electricity, 7 = wood or pellets, 99 = other, -2 = not applicable (no heating) <span class="pp">|</span> Categorical <span class="pp">|</span> Explanatory <span class="pp">|</span> None <span class="pp">|</span></span>
-<span id="cb38-61"><a href="#cb38-61" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> NWEIGHT <span class="pp">|</span> Final sampling weight: number of U.S. households each case represents <span class="pp">|</span> Numerical <span class="pp">|</span> Survey weight <span class="pp">|</span> Households <span class="pp">|</span></span>
-<span id="cb38-62"><a href="#cb38-62" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-63"><a href="#cb38-63" aria-hidden="true" tabindex="-1"></a><span class="fu">## Data Cleaning and Exploratory Data Analysis</span></span>
-<span id="cb38-64"><a href="#cb38-64" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-65"><a href="#cb38-65" aria-hidden="true" tabindex="-1"></a><span class="fu">### Missing Values</span></span>
-<span id="cb38-66"><a href="#cb38-66" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-67"><a href="#cb38-67" aria-hidden="true" tabindex="-1"></a>I will start by doing basic data cleaning and preparation. In the RECS survey, negative numbers symbolize missing values, so I will convert all negative numbers to NA. The one exception is FUELHEAT. A value of -2 means the home has no heating equipment, which is real information and not missing. I leave FUELHEAT out of this step so those 751 homes are not dropped.</span>
-<span id="cb38-68"><a href="#cb38-68" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-69"><a href="#cb38-69" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Missing-Values}</span></span>
-<span id="cb38-70"><a href="#cb38-70" aria-hidden="true" tabindex="-1"></a>recs <span class="ot">&lt;-</span> recs <span class="sc">|&gt;</span></span>
-<span id="cb38-71"><a href="#cb38-71" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.numeric) <span class="sc">&amp;</span> <span class="sc">!</span>FUELHEAT, <span class="sc">~</span> <span class="fu">ifelse</span>(. <span class="sc">&lt;</span> <span class="dv">0</span>, <span class="cn">NA</span>, .)))</span>
-<span id="cb38-72"><a href="#cb38-72" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-73"><a href="#cb38-73" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-74"><a href="#cb38-74" aria-hidden="true" tabindex="-1"></a><span class="fu">### Categorical Variables</span></span>
-<span id="cb38-75"><a href="#cb38-75" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-76"><a href="#cb38-76" aria-hidden="true" tabindex="-1"></a>Housing type, year built and heating fuel are stored as number codes, and region is stored as text in all caps. I will convert all four to labeled factors. Wood and &quot;other&quot; fuels are combined because only 8 homes use an &quot;other&quot; fuel.</span>
-<span id="cb38-77"><a href="#cb38-77" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-78"><a href="#cb38-78" aria-hidden="true" tabindex="-1"></a>The reference groups are single-family detached homes, the Northeast, homes built before 1950, and natural gas heating. The other categories are compared against them.</span>
-<span id="cb38-79"><a href="#cb38-79" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-80"><a href="#cb38-80" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Factors}</span></span>
-<span id="cb38-81"><a href="#cb38-81" aria-hidden="true" tabindex="-1"></a>recs <span class="ot">&lt;-</span> recs <span class="sc">|&gt;</span></span>
-<span id="cb38-82"><a href="#cb38-82" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
-<span id="cb38-83"><a href="#cb38-83" aria-hidden="true" tabindex="-1"></a>    <span class="at">housing_type =</span> <span class="fu">factor</span>(TYPEHUQ, <span class="at">levels =</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">5</span>,</span>
-<span id="cb38-84"><a href="#cb38-84" aria-hidden="true" tabindex="-1"></a>                          <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">&quot;Mobile home&quot;</span>, <span class="st">&quot;Single-family detached&quot;</span>,</span>
-<span id="cb38-85"><a href="#cb38-85" aria-hidden="true" tabindex="-1"></a>                                     <span class="st">&quot;Single-family attached&quot;</span>, <span class="st">&quot;Apartment (2-4 units)&quot;</span>,</span>
-<span id="cb38-86"><a href="#cb38-86" aria-hidden="true" tabindex="-1"></a>                                     <span class="st">&quot;Apartment (5+ units)&quot;</span>)),</span>
-<span id="cb38-87"><a href="#cb38-87" aria-hidden="true" tabindex="-1"></a>    <span class="at">housing_type =</span> <span class="fu">relevel</span>(housing_type, <span class="at">ref =</span> <span class="st">&quot;Single-family detached&quot;</span>),</span>
-<span id="cb38-88"><a href="#cb38-88" aria-hidden="true" tabindex="-1"></a>    <span class="at">region =</span> <span class="fu">factor</span>(tools<span class="sc">::</span><span class="fu">toTitleCase</span>(<span class="fu">tolower</span>(REGIONC)),</span>
-<span id="cb38-89"><a href="#cb38-89" aria-hidden="true" tabindex="-1"></a>                    <span class="at">levels =</span> <span class="fu">c</span>(<span class="st">&quot;Northeast&quot;</span>, <span class="st">&quot;Midwest&quot;</span>, <span class="st">&quot;South&quot;</span>, <span class="st">&quot;West&quot;</span>)),</span>
-<span id="cb38-90"><a href="#cb38-90" aria-hidden="true" tabindex="-1"></a>    <span class="at">year_built =</span> <span class="fu">factor</span>(YEARMADERANGE, <span class="at">levels =</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">9</span>,</span>
-<span id="cb38-91"><a href="#cb38-91" aria-hidden="true" tabindex="-1"></a>                        <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">&quot;Before 1950&quot;</span>, <span class="st">&quot;1950-1959&quot;</span>, <span class="st">&quot;1960-1969&quot;</span>,</span>
-<span id="cb38-92"><a href="#cb38-92" aria-hidden="true" tabindex="-1"></a>                                   <span class="st">&quot;1970-1979&quot;</span>, <span class="st">&quot;1980-1989&quot;</span>, <span class="st">&quot;1990-1999&quot;</span>,</span>
-<span id="cb38-93"><a href="#cb38-93" aria-hidden="true" tabindex="-1"></a>                                   <span class="st">&quot;2000-2009&quot;</span>, <span class="st">&quot;2010-2015&quot;</span>, <span class="st">&quot;2016-2020&quot;</span>)),</span>
-<span id="cb38-94"><a href="#cb38-94" aria-hidden="true" tabindex="-1"></a>    <span class="at">heat_fuel =</span> <span class="fu">case_when</span>(</span>
-<span id="cb38-95"><a href="#cb38-95" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">==</span> <span class="dv">1</span> <span class="sc">~</span> <span class="st">&quot;Natural gas&quot;</span>,</span>
-<span id="cb38-96"><a href="#cb38-96" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">==</span> <span class="dv">5</span> <span class="sc">~</span> <span class="st">&quot;Electricity&quot;</span>,</span>
-<span id="cb38-97"><a href="#cb38-97" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">==</span> <span class="dv">2</span> <span class="sc">~</span> <span class="st">&quot;Propane&quot;</span>,</span>
-<span id="cb38-98"><a href="#cb38-98" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">==</span> <span class="dv">3</span> <span class="sc">~</span> <span class="st">&quot;Fuel oil&quot;</span>,</span>
-<span id="cb38-99"><a href="#cb38-99" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">%in%</span> <span class="fu">c</span>(<span class="dv">7</span>, <span class="dv">99</span>) <span class="sc">~</span> <span class="st">&quot;Wood or other&quot;</span>,</span>
-<span id="cb38-100"><a href="#cb38-100" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">==</span> <span class="sc">-</span><span class="dv">2</span> <span class="sc">~</span> <span class="st">&quot;No heating&quot;</span></span>
-<span id="cb38-101"><a href="#cb38-101" aria-hidden="true" tabindex="-1"></a>    ),</span>
-<span id="cb38-102"><a href="#cb38-102" aria-hidden="true" tabindex="-1"></a>    <span class="at">heat_fuel =</span> <span class="fu">factor</span>(heat_fuel, <span class="at">levels =</span> <span class="fu">c</span>(<span class="st">&quot;Natural gas&quot;</span>, <span class="st">&quot;Electricity&quot;</span>, <span class="st">&quot;Propane&quot;</span>,</span>
-<span id="cb38-103"><a href="#cb38-103" aria-hidden="true" tabindex="-1"></a>                                             <span class="st">&quot;Fuel oil&quot;</span>, <span class="st">&quot;Wood or other&quot;</span>, <span class="st">&quot;No heating&quot;</span>))</span>
-<span id="cb38-104"><a href="#cb38-104" aria-hidden="true" tabindex="-1"></a>  )</span>
-<span id="cb38-105"><a href="#cb38-105" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-106"><a href="#cb38-106" aria-hidden="true" tabindex="-1"></a><span class="fu">table</span>(recs<span class="sc">$</span>housing_type)</span>
-<span id="cb38-107"><a href="#cb38-107" aria-hidden="true" tabindex="-1"></a><span class="fu">table</span>(recs<span class="sc">$</span>region)</span>
-<span id="cb38-108"><a href="#cb38-108" aria-hidden="true" tabindex="-1"></a><span class="fu">table</span>(recs<span class="sc">$</span>year_built)</span>
-<span id="cb38-109"><a href="#cb38-109" aria-hidden="true" tabindex="-1"></a><span class="fu">table</span>(recs<span class="sc">$</span>heat_fuel)</span>
-<span id="cb38-110"><a href="#cb38-110" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-111"><a href="#cb38-111" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-112"><a href="#cb38-112" aria-hidden="true" tabindex="-1"></a><span class="fu">### Log Transformation</span></span>
-<span id="cb38-113"><a href="#cb38-113" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-114"><a href="#cb38-114" aria-hidden="true" tabindex="-1"></a>Before I start my statistical testing, I will conduct some basic exploratory data analysis. In particular, I am checking for skewed variables that need log transformations</span>
-<span id="cb38-115"><a href="#cb38-115" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-116"><a href="#cb38-116" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Energy-Usage-Histogram}</span></span>
-<span id="cb38-117"><a href="#cb38-117" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(TOTALBTU)) <span class="sc">+</span> <span class="fu">geom_histogram</span>()</span>
-<span id="cb38-118"><a href="#cb38-118" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-119"><a href="#cb38-119" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-120"><a href="#cb38-120" aria-hidden="true" tabindex="-1"></a><span class="in">```{r SQFT-Histogram}</span></span>
-<span id="cb38-121"><a href="#cb38-121" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(SQFTEST)) <span class="sc">+</span> <span class="fu">geom_histogram</span>()</span>
-<span id="cb38-122"><a href="#cb38-122" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-123"><a href="#cb38-123" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-124"><a href="#cb38-124" aria-hidden="true" tabindex="-1"></a>The histograms above show that both energy usage and square footage are skewed to the right. These variables will benefit from log transformations. I have to check there are no values in my dataset equal to 0 which will create an <span class="in">`inf`</span> value.</span>
-<span id="cb38-125"><a href="#cb38-125" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-126"><a href="#cb38-126" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Checking-for-Zero}</span></span>
-<span id="cb38-127"><a href="#cb38-127" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(recs<span class="sc">$</span>TOTALBTU)</span>
-<span id="cb38-128"><a href="#cb38-128" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(recs<span class="sc">$</span>SQFTEST)</span>
-<span id="cb38-129"><a href="#cb38-129" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-130"><a href="#cb38-130" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-131"><a href="#cb38-131" aria-hidden="true" tabindex="-1"></a>Since there are no zero values, we are able to do the log transformations.</span>
-<span id="cb38-132"><a href="#cb38-132" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-133"><a href="#cb38-133" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Log-Transformations}</span></span>
-<span id="cb38-134"><a href="#cb38-134" aria-hidden="true" tabindex="-1"></a>recs <span class="ot">&lt;-</span> recs <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">log_btu =</span> <span class="fu">log</span>(TOTALBTU), <span class="at">log_sqft =</span> <span class="fu">log</span>(SQFTEST))</span>
-<span id="cb38-135"><a href="#cb38-135" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-136"><a href="#cb38-136" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-137"><a href="#cb38-137" aria-hidden="true" tabindex="-1"></a><span class="fu">### Outliers</span></span>
-<span id="cb38-138"><a href="#cb38-138" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-139"><a href="#cb38-139" aria-hidden="true" tabindex="-1"></a>The log transformation above accounts for the outliers and helps decreases their influence, but I&#39;m curious how the outliers appear when comparing the explanatory and response variables. I will first create an outlier function, then prepare data for a scatter plot comparing BTUs and SQFT.</span>
-<span id="cb38-140"><a href="#cb38-140" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-141"><a href="#cb38-141" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Outlier-Function}</span></span>
-<span id="cb38-142"><a href="#cb38-142" aria-hidden="true" tabindex="-1"></a>is_outlier <span class="ot">&lt;-</span> <span class="cf">function</span>(x) {</span>
-<span id="cb38-143"><a href="#cb38-143" aria-hidden="true" tabindex="-1"></a>  q <span class="ot">&lt;-</span> <span class="fu">quantile</span>(x, <span class="fu">c</span>(.<span class="dv">25</span>, .<span class="dv">75</span>), <span class="at">na.rm =</span> <span class="cn">TRUE</span>)</span>
-<span id="cb38-144"><a href="#cb38-144" aria-hidden="true" tabindex="-1"></a>  iqr <span class="ot">&lt;-</span> q[<span class="dv">2</span>] <span class="sc">-</span> q[<span class="dv">1</span>]</span>
-<span id="cb38-145"><a href="#cb38-145" aria-hidden="true" tabindex="-1"></a>  x <span class="sc">&lt;</span> q[<span class="dv">1</span>] <span class="sc">-</span> <span class="fl">1.5</span> <span class="sc">*</span> iqr <span class="sc">|</span> x <span class="sc">&gt;</span> q[<span class="dv">2</span>] <span class="sc">+</span> <span class="fl">1.5</span> <span class="sc">*</span> iqr</span>
-<span id="cb38-146"><a href="#cb38-146" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb38-147"><a href="#cb38-147" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-148"><a href="#cb38-148" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-149"><a href="#cb38-149" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Graph-Data-Prep}</span></span>
-<span id="cb38-150"><a href="#cb38-150" aria-hidden="true" tabindex="-1"></a>plot_data <span class="ot">&lt;-</span> recs <span class="sc">|&gt;</span></span>
-<span id="cb38-151"><a href="#cb38-151" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">outlier =</span> <span class="fu">is_outlier</span>(log_btu) <span class="sc">|</span> <span class="fu">is_outlier</span>(log_sqft))</span>
-<span id="cb38-152"><a href="#cb38-152" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-153"><a href="#cb38-153" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-154"><a href="#cb38-154" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Outlier-Graph-BTU-SQFT}</span></span>
-<span id="cb38-155"><a href="#cb38-155" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(plot_data, <span class="fu">aes</span>(log_sqft, log_btu, <span class="at">color =</span> outlier)) <span class="sc">+</span></span>
-<span id="cb38-156"><a href="#cb38-156" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.4</span>, <span class="at">size =</span> <span class="fl">1.2</span>) <span class="sc">+</span></span>
-<span id="cb38-157"><a href="#cb38-157" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_color_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">`</span><span class="at">FALSE</span><span class="st">`</span> <span class="ot">=</span> <span class="st">&quot;grey&quot;</span>, <span class="st">`</span><span class="at">TRUE</span><span class="st">`</span> <span class="ot">=</span> <span class="st">&quot;orange&quot;</span>),</span>
-<span id="cb38-158"><a href="#cb38-158" aria-hidden="true" tabindex="-1"></a>                     <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">&quot;Typical&quot;</span>, <span class="st">&quot;Outlier&quot;</span>)) <span class="sc">+</span></span>
-<span id="cb38-159"><a href="#cb38-159" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">&quot;Square footage (log scale)&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Total energy use, BTU (log scale)&quot;</span>,</span>
-<span id="cb38-160"><a href="#cb38-160" aria-hidden="true" tabindex="-1"></a>       <span class="at">color =</span> <span class="cn">NULL</span>, <span class="at">title =</span> <span class="st">&quot;Home size vs. energy use&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-161"><a href="#cb38-161" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
-<span id="cb38-162"><a href="#cb38-162" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-163"><a href="#cb38-163" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-164"><a href="#cb38-164" aria-hidden="true" tabindex="-1"></a>From the graph above, there is a clear positive relationship between SQFT and BTUs. The outliers follow a similar trend as the typical data points, so I will leave them in for statistical testing.</span>
-<span id="cb38-165"><a href="#cb38-165" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-166"><a href="#cb38-166" aria-hidden="true" tabindex="-1"></a><span class="fu">### Energy Use by Category</span></span>
-<span id="cb38-167"><a href="#cb38-167" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-168"><a href="#cb38-168" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Box-Plot-Housing-Type}</span></span>
-<span id="cb38-169"><a href="#cb38-169" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(housing_type, log_btu)) <span class="sc">+</span></span>
-<span id="cb38-170"><a href="#cb38-170" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>() <span class="sc">+</span></span>
-<span id="cb38-171"><a href="#cb38-171" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">&quot;Total energy use, BTU (log scale)&quot;</span>,</span>
-<span id="cb38-172"><a href="#cb38-172" aria-hidden="true" tabindex="-1"></a>       <span class="at">title =</span> <span class="st">&quot;Energy use by housing type&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-173"><a href="#cb38-173" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span></span>
-<span id="cb38-174"><a href="#cb38-174" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">axis.text.x =</span> <span class="fu">element_text</span>(<span class="at">angle =</span> <span class="dv">20</span>, <span class="at">hjust =</span> <span class="dv">1</span>))</span>
-<span id="cb38-175"><a href="#cb38-175" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-176"><a href="#cb38-176" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-177"><a href="#cb38-177" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Box-Plot-Region}</span></span>
-<span id="cb38-178"><a href="#cb38-178" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(region, log_btu)) <span class="sc">+</span></span>
-<span id="cb38-179"><a href="#cb38-179" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>() <span class="sc">+</span></span>
-<span id="cb38-180"><a href="#cb38-180" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">&quot;Total energy use, BTU (log scale)&quot;</span>,</span>
-<span id="cb38-181"><a href="#cb38-181" aria-hidden="true" tabindex="-1"></a>       <span class="at">title =</span> <span class="st">&quot;Energy use by census region&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-182"><a href="#cb38-182" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
-<span id="cb38-183"><a href="#cb38-183" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-184"><a href="#cb38-184" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-185"><a href="#cb38-185" aria-hidden="true" tabindex="-1"></a>Detached single-family homes use the most energy and apartments in large buildings use the least. The Northeast and Midwest use more energy than the South and West, which is likely due to heating needs in colder climates. Part of the housing type difference could just be size, since apartments are smaller. The multi-linear model will show whether these differences hold after accounting for SQFT.</span>
-<span id="cb38-186"><a href="#cb38-186" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-187"><a href="#cb38-187" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Box-Plot-Year-Built}</span></span>
-<span id="cb38-188"><a href="#cb38-188" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(year_built, log_btu)) <span class="sc">+</span></span>
-<span id="cb38-189"><a href="#cb38-189" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>() <span class="sc">+</span></span>
-<span id="cb38-190"><a href="#cb38-190" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">&quot;Total energy use, BTU (log scale)&quot;</span>,</span>
-<span id="cb38-191"><a href="#cb38-191" aria-hidden="true" tabindex="-1"></a>       <span class="at">title =</span> <span class="st">&quot;Energy use by year built&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-192"><a href="#cb38-192" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span></span>
-<span id="cb38-193"><a href="#cb38-193" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">axis.text.x =</span> <span class="fu">element_text</span>(<span class="at">angle =</span> <span class="dv">20</span>, <span class="at">hjust =</span> <span class="dv">1</span>))</span>
-<span id="cb38-194"><a href="#cb38-194" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-195"><a href="#cb38-195" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-196"><a href="#cb38-196" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Box-Plot-Heating-Fuel}</span></span>
-<span id="cb38-197"><a href="#cb38-197" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(heat_fuel, log_btu)) <span class="sc">+</span></span>
-<span id="cb38-198"><a href="#cb38-198" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>() <span class="sc">+</span></span>
-<span id="cb38-199"><a href="#cb38-199" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">&quot;Total energy use, BTU (log scale)&quot;</span>,</span>
-<span id="cb38-200"><a href="#cb38-200" aria-hidden="true" tabindex="-1"></a>       <span class="at">title =</span> <span class="st">&quot;Energy use by main heating fuel&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-201"><a href="#cb38-201" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
-<span id="cb38-202"><a href="#cb38-202" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-203"><a href="#cb38-203" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-204"><a href="#cb38-204" aria-hidden="true" tabindex="-1"></a>Homes heated with natural gas, propane or fuel oil use more BTUs than homes heated with electricity. Wood heated homes look low, but that is partly because TOTALBTU does not include wood. Newer homes use slightly less energy than older homes, even though newer homes tend to be larger.</span>
-<span id="cb38-205"><a href="#cb38-205" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-206"><a href="#cb38-206" aria-hidden="true" tabindex="-1"></a><span class="fu">## Linear Models</span></span>
-<span id="cb38-207"><a href="#cb38-207" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-208"><a href="#cb38-208" aria-hidden="true" tabindex="-1"></a>I fit five weighted linear models. The first uses only SQFT. The second adds housing type and region. The next two add year built or heating fuel on their own, and the last uses all five predictors.</span>
-<span id="cb38-209"><a href="#cb38-209" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-210"><a href="#cb38-210" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Linear-Models}</span></span>
-<span id="cb38-211"><a href="#cb38-211" aria-hidden="true" tabindex="-1"></a>m1 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft, <span class="at">weights =</span> NWEIGHT)</span>
-<span id="cb38-212"><a href="#cb38-212" aria-hidden="true" tabindex="-1"></a>m2 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region, <span class="at">weights =</span> NWEIGHT)</span>
-<span id="cb38-213"><a href="#cb38-213" aria-hidden="true" tabindex="-1"></a>m3 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region <span class="sc">+</span> year_built, <span class="at">weights =</span> NWEIGHT)</span>
-<span id="cb38-214"><a href="#cb38-214" aria-hidden="true" tabindex="-1"></a>m4 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region <span class="sc">+</span> heat_fuel, <span class="at">weights =</span> NWEIGHT)</span>
-<span id="cb38-215"><a href="#cb38-215" aria-hidden="true" tabindex="-1"></a>m5 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region <span class="sc">+</span> year_built <span class="sc">+</span> heat_fuel,</span>
-<span id="cb38-216"><a href="#cb38-216" aria-hidden="true" tabindex="-1"></a>         <span class="at">weights =</span> NWEIGHT)</span>
-<span id="cb38-217"><a href="#cb38-217" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-218"><a href="#cb38-218" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(m1)</span>
-<span id="cb38-219"><a href="#cb38-219" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-220"><a href="#cb38-220" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(m5)</span>
-<span id="cb38-221"><a href="#cb38-221" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-222"><a href="#cb38-222" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-223"><a href="#cb38-223" aria-hidden="true" tabindex="-1"></a>Since both BTUs and SQFT are logged, the SQFT coefficient in the full model means a 1% increase in SQFT is associated with about a 0.5% increase in BTUs. For the categorical variables, I convert each coefficient to a percent difference from the reference group.</span>
-<span id="cb38-224"><a href="#cb38-224" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-225"><a href="#cb38-225" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Percent-Differences}</span></span>
-<span id="cb38-226"><a href="#cb38-226" aria-hidden="true" tabindex="-1"></a>pct <span class="ot">&lt;-</span> <span class="fu">round</span>((<span class="fu">exp</span>(<span class="fu">coef</span>(m5)[<span class="sc">-</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>)]) <span class="sc">-</span> <span class="dv">1</span>) <span class="sc">*</span> <span class="dv">100</span>, <span class="dv">1</span>)</span>
-<span id="cb38-227"><a href="#cb38-227" aria-hidden="true" tabindex="-1"></a><span class="fu">data.frame</span>(<span class="at">Term =</span> <span class="fu">names</span>(pct), <span class="at">Percent_difference =</span> pct, <span class="at">row.names =</span> <span class="cn">NULL</span>)</span>
-<span id="cb38-228"><a href="#cb38-228" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-229"><a href="#cb38-229" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-230"><a href="#cb38-230" aria-hidden="true" tabindex="-1"></a>All of the results below compare homes with the same SQFT and the same values for the other predictors.</span>
-<span id="cb38-231"><a href="#cb38-231" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-232"><a href="#cb38-232" aria-hidden="true" tabindex="-1"></a>**Heating fuel.** Compared to homes heated with natural gas:</span>
-<span id="cb38-233"><a href="#cb38-233" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-234"><a href="#cb38-234" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Electric heated homes use about 39% fewer BTUs.</span>
-<span id="cb38-235"><a href="#cb38-235" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Propane heated homes use about 7% fewer, and fuel oil heated homes use about 8% more.</span>
-<span id="cb38-236"><a href="#cb38-236" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Homes with no heating use about 42% fewer.</span>
-<span id="cb38-237"><a href="#cb38-237" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Wood heated homes use about 52% fewer, but this is mostly because wood is not counted in TOTALBTU.</span>
-<span id="cb38-238"><a href="#cb38-238" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-239"><a href="#cb38-239" aria-hidden="true" tabindex="-1"></a>The electricity result makes sense because RECS measures energy used at the home. Electric heat, especially heat pumps, delivers more heat per BTU on site than burning gas. The energy lost at the power plant is not counted.</span>
-<span id="cb38-240"><a href="#cb38-240" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-241"><a href="#cb38-241" aria-hidden="true" tabindex="-1"></a>**Year built.** Energy use goes down steadily for newer homes. Compared to homes built before 1950, homes built in 2000-2009 use about 11% less energy, and homes built in 2016-2020 use about 22% less.</span>
-<span id="cb38-242"><a href="#cb38-242" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-243"><a href="#cb38-243" aria-hidden="true" tabindex="-1"></a>**Housing type.** Compared to detached single-family homes, attached homes use about 19% less, apartments in 2-4 unit buildings use about 22% less, and apartments in 5+ unit buildings use about 39% less. Mobile homes are no longer significantly different (p = 0.09).</span>
-<span id="cb38-244"><a href="#cb38-244" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-245"><a href="#cb38-245" aria-hidden="true" tabindex="-1"></a>**Region.** Compared to the Northeast, the Midwest uses about 7% more, the South about 10% less, and the West about 22% less. These differences are smaller than in m2, because some of the regional difference was really a difference in heating fuel.</span>
-<span id="cb38-246"><a href="#cb38-246" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-247"><a href="#cb38-247" aria-hidden="true" tabindex="-1"></a><span class="fu">### Model Comparison</span></span>
-<span id="cb38-248"><a href="#cb38-248" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-249"><a href="#cb38-249" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Model-Comparison}</span></span>
-<span id="cb38-250"><a href="#cb38-250" aria-hidden="true" tabindex="-1"></a>models <span class="ot">&lt;-</span> <span class="fu">list</span>(m1, m2, m3, m4, m5)</span>
-<span id="cb38-251"><a href="#cb38-251" aria-hidden="true" tabindex="-1"></a>model_comparison <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
-<span id="cb38-252"><a href="#cb38-252" aria-hidden="true" tabindex="-1"></a>  <span class="at">Model =</span> <span class="fu">c</span>(<span class="st">&quot;m1: log(SQFT)&quot;</span>,</span>
-<span id="cb38-253"><a href="#cb38-253" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m2: m1 + Housing type + Region&quot;</span>,</span>
-<span id="cb38-254"><a href="#cb38-254" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m3: m2 + Year built&quot;</span>,</span>
-<span id="cb38-255"><a href="#cb38-255" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m4: m2 + Heating fuel&quot;</span>,</span>
-<span id="cb38-256"><a href="#cb38-256" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m5: m2 + Year built + Heating fuel&quot;</span>),</span>
-<span id="cb38-257"><a href="#cb38-257" aria-hidden="true" tabindex="-1"></a>  <span class="at">Adj_R_squared =</span> <span class="fu">sapply</span>(models, <span class="cf">function</span>(m) <span class="fu">summary</span>(m)<span class="sc">$</span>adj.r.squared),</span>
-<span id="cb38-258"><a href="#cb38-258" aria-hidden="true" tabindex="-1"></a>  <span class="at">RSS =</span> <span class="fu">sapply</span>(models, deviance),</span>
-<span id="cb38-259"><a href="#cb38-259" aria-hidden="true" tabindex="-1"></a>  <span class="at">Observations =</span> <span class="fu">sapply</span>(models, nobs)</span>
-<span id="cb38-260"><a href="#cb38-260" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb38-261"><a href="#cb38-261" aria-hidden="true" tabindex="-1"></a>model_comparison<span class="sc">$</span>Adj_R_squared <span class="ot">&lt;-</span> <span class="fu">round</span>(model_comparison<span class="sc">$</span>Adj_R_squared, <span class="dv">3</span>)</span>
-<span id="cb38-262"><a href="#cb38-262" aria-hidden="true" tabindex="-1"></a>model_comparison<span class="sc">$</span>RSS <span class="ot">&lt;-</span> <span class="fu">round</span>(model_comparison<span class="sc">$</span>RSS)</span>
-<span id="cb38-263"><a href="#cb38-263" aria-hidden="true" tabindex="-1"></a>model_comparison</span>
-<span id="cb38-264"><a href="#cb38-264" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-265"><a href="#cb38-265" aria-hidden="true" tabindex="-1"></a><span class="fu">anova</span>(m1, m2, m5)</span>
-<span id="cb38-266"><a href="#cb38-266" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-267"><a href="#cb38-267" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-268"><a href="#cb38-268" aria-hidden="true" tabindex="-1"></a>All five models use the same 18,496 households, so the comparisons are fair. Housing type and region raise the adjusted R^2^ from 0.340 to 0.509. On top of that, heating fuel is the biggest single gain, raising it to 0.624. Year built adds less, raising m2 to 0.522 on its own. The full model has an adjusted R^2^ of 0.629.</span>
-<span id="cb38-269"><a href="#cb38-269" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-270"><a href="#cb38-270" aria-hidden="true" tabindex="-1"></a>The ANOVA shows each step is a significant improvement. Compared to the SQFT model, the full model reduces the RSS by about 44%.</span>
-<span id="cb38-271"><a href="#cb38-271" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-272"><a href="#cb38-272" aria-hidden="true" tabindex="-1"></a><span class="fu">### Checking Conditions</span></span>
-<span id="cb38-273"><a href="#cb38-273" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-274"><a href="#cb38-274" aria-hidden="true" tabindex="-1"></a>Linear regression assumes a linear relationship, nearly normal residuals, constant variability of residuals, and independent observations. I check these for the SQFT model (m1) and the full model (m5).</span>
-<span id="cb38-275"><a href="#cb38-275" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-276"><a href="#cb38-276" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Residual-Plots}</span></span>
-<span id="cb38-277"><a href="#cb38-277" aria-hidden="true" tabindex="-1"></a>diag_data_m1 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">fitted =</span> <span class="fu">fitted</span>(m1), <span class="at">residuals =</span> <span class="fu">resid</span>(m1))</span>
-<span id="cb38-278"><a href="#cb38-278" aria-hidden="true" tabindex="-1"></a>diag_data_m5 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">fitted =</span> <span class="fu">fitted</span>(m5), <span class="at">residuals =</span> <span class="fu">resid</span>(m5))</span>
-<span id="cb38-279"><a href="#cb38-279" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-280"><a href="#cb38-280" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(fitted, residuals)) <span class="sc">+</span></span>
-<span id="cb38-281"><a href="#cb38-281" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
-<span id="cb38-282"><a href="#cb38-282" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_hline</span>(<span class="at">yintercept =</span> <span class="dv">0</span>, <span class="at">linetype =</span> <span class="st">&quot;dashed&quot;</span>, <span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-283"><a href="#cb38-283" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Residuals vs. Fitted Values (m1)&quot;</span>,</span>
-<span id="cb38-284"><a href="#cb38-284" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Fitted log(BTU)&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Residuals&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-285"><a href="#cb38-285" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
-<span id="cb38-286"><a href="#cb38-286" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-287"><a href="#cb38-287" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(residuals)) <span class="sc">+</span></span>
-<span id="cb38-288"><a href="#cb38-288" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">bins =</span> <span class="dv">50</span>) <span class="sc">+</span></span>
-<span id="cb38-289"><a href="#cb38-289" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Distribution of Residuals (m1)&quot;</span>, <span class="at">x =</span> <span class="st">&quot;Residuals&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Count&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-290"><a href="#cb38-290" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
-<span id="cb38-291"><a href="#cb38-291" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-292"><a href="#cb38-292" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(<span class="at">sample =</span> residuals)) <span class="sc">+</span></span>
-<span id="cb38-293"><a href="#cb38-293" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
-<span id="cb38-294"><a href="#cb38-294" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq_line</span>(<span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-295"><a href="#cb38-295" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Normal Q-Q Plot of Residuals (m1)&quot;</span>,</span>
-<span id="cb38-296"><a href="#cb38-296" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Theoretical quantiles&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Sample quantiles&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-297"><a href="#cb38-297" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
-<span id="cb38-298"><a href="#cb38-298" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-299"><a href="#cb38-299" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-300"><a href="#cb38-300" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(fitted, residuals)) <span class="sc">+</span></span>
-<span id="cb38-301"><a href="#cb38-301" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
-<span id="cb38-302"><a href="#cb38-302" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_hline</span>(<span class="at">yintercept =</span> <span class="dv">0</span>, <span class="at">linetype =</span> <span class="st">&quot;dashed&quot;</span>, <span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-303"><a href="#cb38-303" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Residuals vs. Fitted Values (m5)&quot;</span>,</span>
-<span id="cb38-304"><a href="#cb38-304" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Fitted log(BTU)&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Residuals&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-305"><a href="#cb38-305" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
-<span id="cb38-306"><a href="#cb38-306" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-307"><a href="#cb38-307" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(residuals)) <span class="sc">+</span></span>
-<span id="cb38-308"><a href="#cb38-308" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">bins =</span> <span class="dv">50</span>) <span class="sc">+</span></span>
-<span id="cb38-309"><a href="#cb38-309" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Distribution of Residuals (m5)&quot;</span>, <span class="at">x =</span> <span class="st">&quot;Residuals&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Count&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-310"><a href="#cb38-310" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
-<span id="cb38-311"><a href="#cb38-311" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-312"><a href="#cb38-312" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(<span class="at">sample =</span> residuals)) <span class="sc">+</span></span>
-<span id="cb38-313"><a href="#cb38-313" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
-<span id="cb38-314"><a href="#cb38-314" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq_line</span>(<span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-315"><a href="#cb38-315" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Normal Q-Q Plot of Residuals (m5)&quot;</span>,</span>
-<span id="cb38-316"><a href="#cb38-316" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Theoretical quantiles&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Sample quantiles&quot;</span>) <span class="sc">+</span></span>
-<span id="cb38-317"><a href="#cb38-317" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
-<span id="cb38-318"><a href="#cb38-318" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
-<span id="cb38-319"><a href="#cb38-319" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-320"><a href="#cb38-320" aria-hidden="true" tabindex="-1"></a>From the plots above it can be seen that both models meet the linearity condition. The residuals are randomly spread around zero and there is no curved pattern. The vertical stripes in the SQFT model residual plot come from square footage being reported in rounded values, not from a problem with the model.</span>
-<span id="cb38-321"><a href="#cb38-321" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-322"><a href="#cb38-322" aria-hidden="true" tabindex="-1"></a>Both models also meet the constant variability condition. The spread of the residuals stays roughly the same across the fitted values, with only a slight narrowing at the highest fitted values.</span>
-<span id="cb38-323"><a href="#cb38-323" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-324"><a href="#cb38-324" aria-hidden="true" tabindex="-1"></a>The residuals are not perfectly normal. The histograms and Q-Q plots show the residuals are slightly left skewed, with a long lower tail of households that use much less energy than predicted. However, the center of the distribution follows the normal line closely, and with over 18,000 observations, this skew is not a major concern.</span>
-<span id="cb38-325"><a href="#cb38-325" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-326"><a href="#cb38-326" aria-hidden="true" tabindex="-1"></a>Lastly, the independence condition is met. The RECS households were randomly sampled and make up far less than 10% of all U.S. households, so the observations can be treated as independent.</span>
-<span id="cb38-327"><a href="#cb38-327" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-328"><a href="#cb38-328" aria-hidden="true" tabindex="-1"></a><span class="fu">## Conclusion</span></span>
-<span id="cb38-329"><a href="#cb38-329" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-330"><a href="#cb38-330" aria-hidden="true" tabindex="-1"></a>The goal of this project was to see how well SQFT predicts residential energy usage, and how much the model improves with housing type, census region, year built and main heating fuel. SQFT is a strong predictor on its own, but it leaves a lot out.</span>
-<span id="cb38-331"><a href="#cb38-331" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-332"><a href="#cb38-332" aria-hidden="true" tabindex="-1"></a>The SQFT model had an adjusted R^2^ of 0.340. The full multi-linear model raised it to 0.629 and reduced the RSS by about 44%. This is a large improvement, not just a statistically significant one.</span>
-<span id="cb38-333"><a href="#cb38-333" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-334"><a href="#cb38-334" aria-hidden="true" tabindex="-1"></a>Main heating fuel was the most useful addition. Homes heated with electricity use about 39% fewer BTUs on site than similar homes heated with natural gas. Housing type also matters after accounting for size. An apartment in a large building uses about 39% less energy than a detached house with the same SQFT, likely because shared walls reduce heating and cooling loss. Newer homes use less energy, with homes built since 2016 using about 22% less than homes built before 1950.</span>
-<span id="cb38-335"><a href="#cb38-335" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-336"><a href="#cb38-336" aria-hidden="true" tabindex="-1"></a>This suggests that estimating energy usage by SQFT alone, as in the EIA&#39;s square footage bands, misses a lot of variation. Knowing how a home is heated, what type of home it is, and when it was built gives a much better estimate.</span>
-<span id="cb38-337"><a href="#cb38-337" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-338"><a href="#cb38-338" aria-hidden="true" tabindex="-1"></a><span class="fu">### Limitations</span></span>
-<span id="cb38-339"><a href="#cb38-339" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-340"><a href="#cb38-340" aria-hidden="true" tabindex="-1"></a>The residuals were slightly left skewed, with a long tail of households using much less energy than predicted. Square footage is respondent reported and often rounded, which shows up as vertical stripes in the SQFT model residual plot.</span>
-<span id="cb38-341"><a href="#cb38-341" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-342"><a href="#cb38-342" aria-hidden="true" tabindex="-1"></a>TOTALBTU only counts electricity, natural gas, propane and fuel oil. Homes heated with wood look like they use much less energy than they really do. TOTALBTU also measures energy used at the home, not at the power plant, so electric homes look more efficient than they would in a source energy or carbon comparison.</span>
-<span id="cb38-343"><a href="#cb38-343" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-344"><a href="#cb38-344" aria-hidden="true" tabindex="-1"></a>Even the best model explains about 63% of the variation in energy usage, so there are other factors not included, such as number of occupants, insulation and climate.</span>
-<span id="cb38-345"><a href="#cb38-345" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-346"><a href="#cb38-346" aria-hidden="true" tabindex="-1"></a><span class="fu">### Future Research</span></span>
-<span id="cb38-347"><a href="#cb38-347" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-348"><a href="#cb38-348" aria-hidden="true" tabindex="-1"></a>In the future, I would like to use climate data, like heating and cooling degree days, instead of broad census regions. It would also be interesting to repeat this analysis with the 2024 RECS once total BTU data is available.</span>
-<span id="cb38-349"><a href="#cb38-349" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-350"><a href="#cb38-350" aria-hidden="true" tabindex="-1"></a><span class="fu">## References</span></span>
-<span id="cb38-351"><a href="#cb38-351" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-352"><a href="#cb38-352" aria-hidden="true" tabindex="-1"></a>Diez, D., Çetinkaya-Rundel, M., &amp; Barr, C. D. (2019). *OpenIntro statistics* (4th ed.). OpenIntro. <span class="ot">&lt;https://www.openintro.org/book/os/&gt;</span></span>
-<span id="cb38-353"><a href="#cb38-353" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb38-354"><a href="#cb38-354" aria-hidden="true" tabindex="-1"></a>U.S. Energy Information Administration. (2023). *2020 Residential Energy Consumption Survey (RECS) public use microdata file* (Version 7) <span class="sc">\[</span>Data set<span class="sc">\]</span>. <span class="ot">&lt;https://www.eia.gov/consumption/residential/data/2020/csv/recs2020_public_v7.csv&gt;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb46" data-shortcodes="false"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb46-2"><a href="#cb46-2" aria-hidden="true" tabindex="-1"></a><span class="an">title:</span><span class="co"> &quot;Residential Energy Consumption: What Drives Household BTUs Beyond Square Footage?&quot;</span></span>
+<span id="cb46-3"><a href="#cb46-3" aria-hidden="true" tabindex="-1"></a><span class="an">subtitle:</span><span class="co"> &quot;Weighted regression on the 2020 Residential Energy Consumption Survey&quot;</span></span>
+<span id="cb46-4"><a href="#cb46-4" aria-hidden="true" tabindex="-1"></a><span class="an">author:</span><span class="co"> &quot;Ellie Wilser&quot;</span></span>
+<span id="cb46-5"><a href="#cb46-5" aria-hidden="true" tabindex="-1"></a><span class="an">editor:</span><span class="co"> visual</span></span>
+<span id="cb46-6"><a href="#cb46-6" aria-hidden="true" tabindex="-1"></a><span class="an">format:</span></span>
+<span id="cb46-7"><a href="#cb46-7" aria-hidden="true" tabindex="-1"></a><span class="co">  html:</span></span>
+<span id="cb46-8"><a href="#cb46-8" aria-hidden="true" tabindex="-1"></a><span class="co">    theme: cosmo</span></span>
+<span id="cb46-9"><a href="#cb46-9" aria-hidden="true" tabindex="-1"></a><span class="co">    toc: true</span></span>
+<span id="cb46-10"><a href="#cb46-10" aria-hidden="true" tabindex="-1"></a><span class="co">    toc-location: left</span></span>
+<span id="cb46-11"><a href="#cb46-11" aria-hidden="true" tabindex="-1"></a><span class="co">    toc-depth: 3</span></span>
+<span id="cb46-12"><a href="#cb46-12" aria-hidden="true" tabindex="-1"></a><span class="co">    code-summary: &quot;Show code&quot;</span></span>
+<span id="cb46-13"><a href="#cb46-13" aria-hidden="true" tabindex="-1"></a><span class="co">    code-tools: true</span></span>
+<span id="cb46-14"><a href="#cb46-14" aria-hidden="true" tabindex="-1"></a><span class="co">    df-print: paged</span></span>
+<span id="cb46-15"><a href="#cb46-15" aria-hidden="true" tabindex="-1"></a><span class="co">    smooth-scroll: true</span></span>
+<span id="cb46-16"><a href="#cb46-16" aria-hidden="true" tabindex="-1"></a><span class="co">    embed-resources: true</span></span>
+<span id="cb46-17"><a href="#cb46-17" aria-hidden="true" tabindex="-1"></a><span class="an">execute:</span></span>
+<span id="cb46-18"><a href="#cb46-18" aria-hidden="true" tabindex="-1"></a><span class="co">  message: false</span></span>
+<span id="cb46-19"><a href="#cb46-19" aria-hidden="true" tabindex="-1"></a><span class="co">  warning: false</span></span>
+<span id="cb46-20"><a href="#cb46-20" aria-hidden="true" tabindex="-1"></a><span class="co">---</span></span>
+<span id="cb46-21"><a href="#cb46-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-22"><a href="#cb46-22" aria-hidden="true" tabindex="-1"></a><span class="fu">## Abstract</span></span>
+<span id="cb46-23"><a href="#cb46-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-24"><a href="#cb46-24" aria-hidden="true" tabindex="-1"></a>My analysis is motivated by finding ways to improve energy estimations using easy to find data points for large scale estimations. When estimating energy use for thousands of homes at once, detailed data like insulation, appliances and utility bills is usually not available. Square footage, housing type, location, year built and heating fuel are much easier to find.</span>
+<span id="cb46-25"><a href="#cb46-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-26"><a href="#cb46-26" aria-hidden="true" tabindex="-1"></a>Square footage is the most common way to estimate how much energy a home uses. The U.S. Energy Information Administration (EIA) even reports consumption by square footage band. In this project I test how well SQFT predicts household energy use on its own, and how much the model improves when I add housing type, census region, year built and main heating fuel.</span>
+<span id="cb46-27"><a href="#cb46-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-28"><a href="#cb46-28" aria-hidden="true" tabindex="-1"></a>I used the EIA&#39;s 2020 Residential Energy Consumption Survey (RECS), which covers 18,496 U.S. households. After log transforming BTUs and SQFT, I built weighted linear models using the RECS sampling weights, and used the RECS replicate weights to get standard errors and p-values that account for the survey design.</span>
+<span id="cb46-29"><a href="#cb46-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-30"><a href="#cb46-30" aria-hidden="true" tabindex="-1"></a>SQFT alone has an adjusted R^2^ of 0.339. Adding housing type and region raises it to 0.509, and adding year built and main heating fuel raises it to 0.629. The full multi-linear model reduces the RSS by about 44% compared to the SQFT model. Main heating fuel is the biggest single addition. Holding everything else constant, homes heated with electricity use about 39% fewer BTUs than homes heated with natural gas, and apartments in large buildings use about 39% less than detached single-family homes.</span>
+<span id="cb46-31"><a href="#cb46-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-32"><a href="#cb46-32" aria-hidden="true" tabindex="-1"></a><span class="fu">## Research Question</span></span>
+<span id="cb46-33"><a href="#cb46-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-34"><a href="#cb46-34" aria-hidden="true" tabindex="-1"></a>How well does square footage predict total annual energy consumption (BTUs) in U.S. households, and how much does a multi-linear model improve when I add housing type, census region, year built and main heating fuel?</span>
+<span id="cb46-35"><a href="#cb46-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-36"><a href="#cb46-36" aria-hidden="true" tabindex="-1"></a><span class="fu">## Data</span></span>
+<span id="cb46-37"><a href="#cb46-37" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-38"><a href="#cb46-38" aria-hidden="true" tabindex="-1"></a>The data comes from the <span class="co">[</span><span class="ot">2020 RECS</span><span class="co">](https://www.eia.gov/consumption/residential/data/2020/)</span>. Each case is one U.S. household. The EIA combines a household survey on the home and its equipment with a mandatory survey of each household&#39;s energy suppliers. This is an observational study, so I can only show associations, not causation.</span>
+<span id="cb46-39"><a href="#cb46-39" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-40"><a href="#cb46-40" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Data-Preparation}</span></span>
+<span id="cb46-41"><a href="#cb46-41" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-42"><a href="#cb46-42" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(dplyr)</span>
+<span id="cb46-43"><a href="#cb46-43" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(ggplot2)</span>
+<span id="cb46-44"><a href="#cb46-44" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(survey)</span>
+<span id="cb46-45"><a href="#cb46-45" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-46"><a href="#cb46-46" aria-hidden="true" tabindex="-1"></a>raw_recs <span class="ot">&lt;-</span> <span class="fu">read.csv</span>(<span class="st">&quot;https://www.eia.gov/consumption/residential/data/2020/csv/recs2020_public_v7.csv&quot;</span>)</span>
+<span id="cb46-47"><a href="#cb46-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-48"><a href="#cb46-48" aria-hidden="true" tabindex="-1"></a>recs <span class="ot">&lt;-</span> raw_recs <span class="sc">|&gt;</span></span>
+<span id="cb46-49"><a href="#cb46-49" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(DOEID, TOTALBTU, SQFTEST, TYPEHUQ, REGIONC, YEARMADERANGE, FUELHEAT, NWEIGHT,</span>
+<span id="cb46-50"><a href="#cb46-50" aria-hidden="true" tabindex="-1"></a>         <span class="fu">num_range</span>(<span class="st">&quot;NWEIGHT&quot;</span>, <span class="dv">1</span><span class="sc">:</span><span class="dv">60</span>)) <span class="sc">|&gt;</span></span>
+<span id="cb46-51"><a href="#cb46-51" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(<span class="sc">!</span><span class="fu">is.na</span>(TOTALBTU), SQFTEST <span class="sc">&gt;</span> <span class="dv">0</span>)</span>
+<span id="cb46-52"><a href="#cb46-52" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-53"><a href="#cb46-53" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-54"><a href="#cb46-54" aria-hidden="true" tabindex="-1"></a><span class="fu">### Variable Descriptions</span></span>
+<span id="cb46-55"><a href="#cb46-55" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-56"><a href="#cb46-56" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> **Variable** | **Description** | **Type** | **Role** | **Units** <span class="pp">|</span></span>
+<span id="cb46-57"><a href="#cb46-57" aria-hidden="true" tabindex="-1"></a><span class="pp">|----|----|----|----|----|</span></span>
+<span id="cb46-58"><a href="#cb46-58" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> DOEID <span class="pp">|</span> Unique identifier for each household in the survey <span class="pp">|</span> Identifier <span class="pp">|</span> ID <span class="pp">|</span> None <span class="pp">|</span></span>
+<span id="cb46-59"><a href="#cb46-59" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> TOTALBTU <span class="pp">|</span> Total annual energy use (electricity, natural gas, propane, and fuel oil) <span class="pp">|</span> Numerical <span class="pp">|</span> Response <span class="pp">|</span> Thousand BTU <span class="pp">|</span></span>
+<span id="cb46-60"><a href="#cb46-60" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> SQFTEST <span class="pp">|</span> Respondent reported square footage of the housing unit <span class="pp">|</span> Numerical <span class="pp">|</span> Explanatory <span class="pp">|</span> Square feet <span class="pp">|</span></span>
+<span id="cb46-61"><a href="#cb46-61" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> TYPEHUQ <span class="pp">|</span> Housing unit type: 1 = mobile home, 2 = single-family detached, 3 = single-family attached, 4 = apartment in 2-4 unit building, 5 = apartment in 5+ unit building <span class="pp">|</span> Categorical <span class="pp">|</span> Explanatory <span class="pp">|</span> None <span class="pp">|</span></span>
+<span id="cb46-62"><a href="#cb46-62" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> REGIONC <span class="pp">|</span> Census region: Northeast, Midwest, South, or West <span class="pp">|</span> Categorical <span class="pp">|</span> Explanatory <span class="pp">|</span> None <span class="pp">|</span></span>
+<span id="cb46-63"><a href="#cb46-63" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> YEARMADERANGE <span class="pp">|</span> Year range the home was built: 1 = before 1950, 2 = 1950-1959, 3 = 1960-1969, 4 = 1970-1979, 5 = 1980-1989, 6 = 1990-1999, 7 = 2000-2009, 8 = 2010-2015, 9 = 2016-2020 <span class="pp">|</span> Categorical <span class="pp">|</span> Explanatory <span class="pp">|</span> None <span class="pp">|</span></span>
+<span id="cb46-64"><a href="#cb46-64" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> FUELHEAT <span class="pp">|</span> Main space heating fuel: 1 = natural gas, 2 = propane, 3 = fuel oil, 5 = electricity, 7 = wood or pellets, 99 = other, -2 = not applicable (no heating) <span class="pp">|</span> Categorical <span class="pp">|</span> Explanatory <span class="pp">|</span> None <span class="pp">|</span></span>
+<span id="cb46-65"><a href="#cb46-65" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> NWEIGHT <span class="pp">|</span> Final sampling weight: number of U.S. households each case represents <span class="pp">|</span> Numerical <span class="pp">|</span> Survey weight <span class="pp">|</span> Households <span class="pp">|</span></span>
+<span id="cb46-66"><a href="#cb46-66" aria-hidden="true" tabindex="-1"></a><span class="pp">|</span> NWEIGHT1-NWEIGHT60 <span class="pp">|</span> Jackknife replicate weights, used to estimate standard errors <span class="pp">|</span> Numerical <span class="pp">|</span> Survey weight <span class="pp">|</span> Households <span class="pp">|</span></span>
+<span id="cb46-67"><a href="#cb46-67" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-68"><a href="#cb46-68" aria-hidden="true" tabindex="-1"></a><span class="fu">## Data Cleaning and Exploratory Data Analysis</span></span>
+<span id="cb46-69"><a href="#cb46-69" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-70"><a href="#cb46-70" aria-hidden="true" tabindex="-1"></a><span class="fu">### Missing Values</span></span>
+<span id="cb46-71"><a href="#cb46-71" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-72"><a href="#cb46-72" aria-hidden="true" tabindex="-1"></a>I will start by doing basic data cleaning and preparation. In the RECS survey, negative numbers symbolize missing values, so I will convert all negative numbers to NA. The one exception is FUELHEAT. A value of -2 means the home has no heating equipment, which is real information and not missing. I leave FUELHEAT out of this step so those 751 homes are not dropped. I also leave the weights out of this step so they are not changed.</span>
+<span id="cb46-73"><a href="#cb46-73" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-74"><a href="#cb46-74" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Missing-Values}</span></span>
+<span id="cb46-75"><a href="#cb46-75" aria-hidden="true" tabindex="-1"></a>recs <span class="ot">&lt;-</span> recs <span class="sc">|&gt;</span></span>
+<span id="cb46-76"><a href="#cb46-76" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">across</span>(<span class="fu">where</span>(is.numeric) <span class="sc">&amp;</span> <span class="sc">!</span>FUELHEAT <span class="sc">&amp;</span> <span class="sc">!</span><span class="fu">starts_with</span>(<span class="st">&quot;NWEIGHT&quot;</span>), <span class="sc">~</span> <span class="fu">ifelse</span>(. <span class="sc">&lt;</span> <span class="dv">0</span>, <span class="cn">NA</span>, .)))</span>
+<span id="cb46-77"><a href="#cb46-77" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-78"><a href="#cb46-78" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-79"><a href="#cb46-79" aria-hidden="true" tabindex="-1"></a><span class="fu">### Categorical Variables</span></span>
+<span id="cb46-80"><a href="#cb46-80" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-81"><a href="#cb46-81" aria-hidden="true" tabindex="-1"></a>Housing type, year built and heating fuel are stored as number codes, and region is stored as text in all caps. I will convert all four to labeled factors. Wood and &quot;other&quot; fuels are combined because only 8 homes use an &quot;other&quot; fuel.</span>
+<span id="cb46-82"><a href="#cb46-82" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-83"><a href="#cb46-83" aria-hidden="true" tabindex="-1"></a>The reference groups are single-family detached homes, the Northeast, homes built before 1950, and natural gas heating. The other categories are compared against them.</span>
+<span id="cb46-84"><a href="#cb46-84" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-85"><a href="#cb46-85" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Factors}</span></span>
+<span id="cb46-86"><a href="#cb46-86" aria-hidden="true" tabindex="-1"></a>recs <span class="ot">&lt;-</span> recs <span class="sc">|&gt;</span></span>
+<span id="cb46-87"><a href="#cb46-87" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
+<span id="cb46-88"><a href="#cb46-88" aria-hidden="true" tabindex="-1"></a>    <span class="at">housing_type =</span> <span class="fu">factor</span>(TYPEHUQ, <span class="at">levels =</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">5</span>,</span>
+<span id="cb46-89"><a href="#cb46-89" aria-hidden="true" tabindex="-1"></a>                          <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">&quot;Mobile home&quot;</span>, <span class="st">&quot;Single-family detached&quot;</span>,</span>
+<span id="cb46-90"><a href="#cb46-90" aria-hidden="true" tabindex="-1"></a>                                     <span class="st">&quot;Single-family attached&quot;</span>, <span class="st">&quot;Apartment (2-4 units)&quot;</span>,</span>
+<span id="cb46-91"><a href="#cb46-91" aria-hidden="true" tabindex="-1"></a>                                     <span class="st">&quot;Apartment (5+ units)&quot;</span>)),</span>
+<span id="cb46-92"><a href="#cb46-92" aria-hidden="true" tabindex="-1"></a>    <span class="at">housing_type =</span> <span class="fu">relevel</span>(housing_type, <span class="at">ref =</span> <span class="st">&quot;Single-family detached&quot;</span>),</span>
+<span id="cb46-93"><a href="#cb46-93" aria-hidden="true" tabindex="-1"></a>    <span class="at">region =</span> <span class="fu">factor</span>(tools<span class="sc">::</span><span class="fu">toTitleCase</span>(<span class="fu">tolower</span>(REGIONC)),</span>
+<span id="cb46-94"><a href="#cb46-94" aria-hidden="true" tabindex="-1"></a>                    <span class="at">levels =</span> <span class="fu">c</span>(<span class="st">&quot;Northeast&quot;</span>, <span class="st">&quot;Midwest&quot;</span>, <span class="st">&quot;South&quot;</span>, <span class="st">&quot;West&quot;</span>)),</span>
+<span id="cb46-95"><a href="#cb46-95" aria-hidden="true" tabindex="-1"></a>    <span class="at">year_built =</span> <span class="fu">factor</span>(YEARMADERANGE, <span class="at">levels =</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">9</span>,</span>
+<span id="cb46-96"><a href="#cb46-96" aria-hidden="true" tabindex="-1"></a>                        <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">&quot;Before 1950&quot;</span>, <span class="st">&quot;1950-1959&quot;</span>, <span class="st">&quot;1960-1969&quot;</span>,</span>
+<span id="cb46-97"><a href="#cb46-97" aria-hidden="true" tabindex="-1"></a>                                   <span class="st">&quot;1970-1979&quot;</span>, <span class="st">&quot;1980-1989&quot;</span>, <span class="st">&quot;1990-1999&quot;</span>,</span>
+<span id="cb46-98"><a href="#cb46-98" aria-hidden="true" tabindex="-1"></a>                                   <span class="st">&quot;2000-2009&quot;</span>, <span class="st">&quot;2010-2015&quot;</span>, <span class="st">&quot;2016-2020&quot;</span>)),</span>
+<span id="cb46-99"><a href="#cb46-99" aria-hidden="true" tabindex="-1"></a>    <span class="at">heat_fuel =</span> <span class="fu">case_when</span>(</span>
+<span id="cb46-100"><a href="#cb46-100" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">==</span> <span class="dv">1</span> <span class="sc">~</span> <span class="st">&quot;Natural gas&quot;</span>,</span>
+<span id="cb46-101"><a href="#cb46-101" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">==</span> <span class="dv">5</span> <span class="sc">~</span> <span class="st">&quot;Electricity&quot;</span>,</span>
+<span id="cb46-102"><a href="#cb46-102" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">==</span> <span class="dv">2</span> <span class="sc">~</span> <span class="st">&quot;Propane&quot;</span>,</span>
+<span id="cb46-103"><a href="#cb46-103" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">==</span> <span class="dv">3</span> <span class="sc">~</span> <span class="st">&quot;Fuel oil&quot;</span>,</span>
+<span id="cb46-104"><a href="#cb46-104" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">%in%</span> <span class="fu">c</span>(<span class="dv">7</span>, <span class="dv">99</span>) <span class="sc">~</span> <span class="st">&quot;Wood or other&quot;</span>,</span>
+<span id="cb46-105"><a href="#cb46-105" aria-hidden="true" tabindex="-1"></a>      FUELHEAT <span class="sc">==</span> <span class="sc">-</span><span class="dv">2</span> <span class="sc">~</span> <span class="st">&quot;No heating&quot;</span></span>
+<span id="cb46-106"><a href="#cb46-106" aria-hidden="true" tabindex="-1"></a>    ),</span>
+<span id="cb46-107"><a href="#cb46-107" aria-hidden="true" tabindex="-1"></a>    <span class="at">heat_fuel =</span> <span class="fu">factor</span>(heat_fuel, <span class="at">levels =</span> <span class="fu">c</span>(<span class="st">&quot;Natural gas&quot;</span>, <span class="st">&quot;Electricity&quot;</span>, <span class="st">&quot;Propane&quot;</span>,</span>
+<span id="cb46-108"><a href="#cb46-108" aria-hidden="true" tabindex="-1"></a>                                             <span class="st">&quot;Fuel oil&quot;</span>, <span class="st">&quot;Wood or other&quot;</span>, <span class="st">&quot;No heating&quot;</span>))</span>
+<span id="cb46-109"><a href="#cb46-109" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb46-110"><a href="#cb46-110" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-111"><a href="#cb46-111" aria-hidden="true" tabindex="-1"></a><span class="fu">table</span>(recs<span class="sc">$</span>housing_type)</span>
+<span id="cb46-112"><a href="#cb46-112" aria-hidden="true" tabindex="-1"></a><span class="fu">table</span>(recs<span class="sc">$</span>region)</span>
+<span id="cb46-113"><a href="#cb46-113" aria-hidden="true" tabindex="-1"></a><span class="fu">table</span>(recs<span class="sc">$</span>year_built)</span>
+<span id="cb46-114"><a href="#cb46-114" aria-hidden="true" tabindex="-1"></a><span class="fu">table</span>(recs<span class="sc">$</span>heat_fuel)</span>
+<span id="cb46-115"><a href="#cb46-115" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-116"><a href="#cb46-116" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-117"><a href="#cb46-117" aria-hidden="true" tabindex="-1"></a><span class="fu">### Log Transformation</span></span>
+<span id="cb46-118"><a href="#cb46-118" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-119"><a href="#cb46-119" aria-hidden="true" tabindex="-1"></a>Before I start my statistical testing, I will conduct some basic exploratory data analysis. In particular, I am checking for skewed variables that need log transformations</span>
+<span id="cb46-120"><a href="#cb46-120" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-121"><a href="#cb46-121" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Energy-Usage-Histogram}</span></span>
+<span id="cb46-122"><a href="#cb46-122" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(TOTALBTU)) <span class="sc">+</span> <span class="fu">geom_histogram</span>()</span>
+<span id="cb46-123"><a href="#cb46-123" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-124"><a href="#cb46-124" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-125"><a href="#cb46-125" aria-hidden="true" tabindex="-1"></a><span class="in">```{r SQFT-Histogram}</span></span>
+<span id="cb46-126"><a href="#cb46-126" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(SQFTEST)) <span class="sc">+</span> <span class="fu">geom_histogram</span>()</span>
+<span id="cb46-127"><a href="#cb46-127" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-128"><a href="#cb46-128" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-129"><a href="#cb46-129" aria-hidden="true" tabindex="-1"></a>The histograms above show that both energy usage and square footage are skewed to the right. These variables will benefit from log transformations. I have to check there are no values in my dataset equal to 0 which will create an <span class="in">`inf`</span> value.</span>
+<span id="cb46-130"><a href="#cb46-130" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-131"><a href="#cb46-131" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Checking-for-Zero}</span></span>
+<span id="cb46-132"><a href="#cb46-132" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(recs<span class="sc">$</span>TOTALBTU)</span>
+<span id="cb46-133"><a href="#cb46-133" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(recs<span class="sc">$</span>SQFTEST)</span>
+<span id="cb46-134"><a href="#cb46-134" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-135"><a href="#cb46-135" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-136"><a href="#cb46-136" aria-hidden="true" tabindex="-1"></a>Since there are no zero values, we are able to do the log transformations.</span>
+<span id="cb46-137"><a href="#cb46-137" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-138"><a href="#cb46-138" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Log-Transformations}</span></span>
+<span id="cb46-139"><a href="#cb46-139" aria-hidden="true" tabindex="-1"></a>recs <span class="ot">&lt;-</span> recs <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">log_btu =</span> <span class="fu">log</span>(TOTALBTU), <span class="at">log_sqft =</span> <span class="fu">log</span>(SQFTEST))</span>
+<span id="cb46-140"><a href="#cb46-140" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-141"><a href="#cb46-141" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-142"><a href="#cb46-142" aria-hidden="true" tabindex="-1"></a><span class="fu">### Outliers</span></span>
+<span id="cb46-143"><a href="#cb46-143" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-144"><a href="#cb46-144" aria-hidden="true" tabindex="-1"></a>The log transformation above accounts for the outliers and helps decreases their influence, but I&#39;m curious how the outliers appear when comparing the explanatory and response variables. I will first create an outlier function, then prepare data for a scatter plot comparing BTUs and SQFT.</span>
+<span id="cb46-145"><a href="#cb46-145" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-146"><a href="#cb46-146" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Outlier-Function}</span></span>
+<span id="cb46-147"><a href="#cb46-147" aria-hidden="true" tabindex="-1"></a>is_outlier <span class="ot">&lt;-</span> <span class="cf">function</span>(x) {</span>
+<span id="cb46-148"><a href="#cb46-148" aria-hidden="true" tabindex="-1"></a>  q <span class="ot">&lt;-</span> <span class="fu">quantile</span>(x, <span class="fu">c</span>(.<span class="dv">25</span>, .<span class="dv">75</span>), <span class="at">na.rm =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb46-149"><a href="#cb46-149" aria-hidden="true" tabindex="-1"></a>  iqr <span class="ot">&lt;-</span> q[<span class="dv">2</span>] <span class="sc">-</span> q[<span class="dv">1</span>]</span>
+<span id="cb46-150"><a href="#cb46-150" aria-hidden="true" tabindex="-1"></a>  x <span class="sc">&lt;</span> q[<span class="dv">1</span>] <span class="sc">-</span> <span class="fl">1.5</span> <span class="sc">*</span> iqr <span class="sc">|</span> x <span class="sc">&gt;</span> q[<span class="dv">2</span>] <span class="sc">+</span> <span class="fl">1.5</span> <span class="sc">*</span> iqr</span>
+<span id="cb46-151"><a href="#cb46-151" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb46-152"><a href="#cb46-152" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-153"><a href="#cb46-153" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-154"><a href="#cb46-154" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Graph-Data-Prep}</span></span>
+<span id="cb46-155"><a href="#cb46-155" aria-hidden="true" tabindex="-1"></a>plot_data <span class="ot">&lt;-</span> recs <span class="sc">|&gt;</span></span>
+<span id="cb46-156"><a href="#cb46-156" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">outlier =</span> <span class="fu">is_outlier</span>(log_btu) <span class="sc">|</span> <span class="fu">is_outlier</span>(log_sqft))</span>
+<span id="cb46-157"><a href="#cb46-157" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-158"><a href="#cb46-158" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-159"><a href="#cb46-159" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Outlier-Graph-BTU-SQFT}</span></span>
+<span id="cb46-160"><a href="#cb46-160" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(plot_data, <span class="fu">aes</span>(log_sqft, log_btu, <span class="at">color =</span> outlier)) <span class="sc">+</span></span>
+<span id="cb46-161"><a href="#cb46-161" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.4</span>, <span class="at">size =</span> <span class="fl">1.2</span>) <span class="sc">+</span></span>
+<span id="cb46-162"><a href="#cb46-162" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_color_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">`</span><span class="at">FALSE</span><span class="st">`</span> <span class="ot">=</span> <span class="st">&quot;grey&quot;</span>, <span class="st">`</span><span class="at">TRUE</span><span class="st">`</span> <span class="ot">=</span> <span class="st">&quot;orange&quot;</span>),</span>
+<span id="cb46-163"><a href="#cb46-163" aria-hidden="true" tabindex="-1"></a>                     <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">&quot;Typical&quot;</span>, <span class="st">&quot;Outlier&quot;</span>)) <span class="sc">+</span></span>
+<span id="cb46-164"><a href="#cb46-164" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">&quot;Square footage (log scale)&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Total energy use, BTU (log scale)&quot;</span>,</span>
+<span id="cb46-165"><a href="#cb46-165" aria-hidden="true" tabindex="-1"></a>       <span class="at">color =</span> <span class="cn">NULL</span>, <span class="at">title =</span> <span class="st">&quot;Home size vs. energy use&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-166"><a href="#cb46-166" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
+<span id="cb46-167"><a href="#cb46-167" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-168"><a href="#cb46-168" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-169"><a href="#cb46-169" aria-hidden="true" tabindex="-1"></a>From the graph above, there is a clear positive relationship between SQFT and BTUs. The outliers follow a similar trend as the typical data points, so I will leave them in for statistical testing.</span>
+<span id="cb46-170"><a href="#cb46-170" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-171"><a href="#cb46-171" aria-hidden="true" tabindex="-1"></a><span class="fu">### Energy Use by Category</span></span>
+<span id="cb46-172"><a href="#cb46-172" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-173"><a href="#cb46-173" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Box-Plot-Housing-Type}</span></span>
+<span id="cb46-174"><a href="#cb46-174" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(housing_type, log_btu)) <span class="sc">+</span></span>
+<span id="cb46-175"><a href="#cb46-175" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>() <span class="sc">+</span></span>
+<span id="cb46-176"><a href="#cb46-176" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">&quot;Total energy use, BTU (log scale)&quot;</span>,</span>
+<span id="cb46-177"><a href="#cb46-177" aria-hidden="true" tabindex="-1"></a>       <span class="at">title =</span> <span class="st">&quot;Energy use by housing type&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-178"><a href="#cb46-178" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span></span>
+<span id="cb46-179"><a href="#cb46-179" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">axis.text.x =</span> <span class="fu">element_text</span>(<span class="at">angle =</span> <span class="dv">20</span>, <span class="at">hjust =</span> <span class="dv">1</span>))</span>
+<span id="cb46-180"><a href="#cb46-180" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-181"><a href="#cb46-181" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-182"><a href="#cb46-182" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Box-Plot-Region}</span></span>
+<span id="cb46-183"><a href="#cb46-183" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(region, log_btu)) <span class="sc">+</span></span>
+<span id="cb46-184"><a href="#cb46-184" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>() <span class="sc">+</span></span>
+<span id="cb46-185"><a href="#cb46-185" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">&quot;Total energy use, BTU (log scale)&quot;</span>,</span>
+<span id="cb46-186"><a href="#cb46-186" aria-hidden="true" tabindex="-1"></a>       <span class="at">title =</span> <span class="st">&quot;Energy use by census region&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-187"><a href="#cb46-187" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
+<span id="cb46-188"><a href="#cb46-188" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-189"><a href="#cb46-189" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-190"><a href="#cb46-190" aria-hidden="true" tabindex="-1"></a>Detached single-family homes use the most energy and apartments in large buildings use the least. The Northeast and Midwest use more energy than the South and West, which is likely due to heating needs in colder climates. Part of the housing type difference could just be size, since apartments are smaller. The multi-linear model will show whether these differences hold after accounting for SQFT.</span>
+<span id="cb46-191"><a href="#cb46-191" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-192"><a href="#cb46-192" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Box-Plot-Year-Built}</span></span>
+<span id="cb46-193"><a href="#cb46-193" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(year_built, log_btu)) <span class="sc">+</span></span>
+<span id="cb46-194"><a href="#cb46-194" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>() <span class="sc">+</span></span>
+<span id="cb46-195"><a href="#cb46-195" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">&quot;Total energy use, BTU (log scale)&quot;</span>,</span>
+<span id="cb46-196"><a href="#cb46-196" aria-hidden="true" tabindex="-1"></a>       <span class="at">title =</span> <span class="st">&quot;Energy use by year built&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-197"><a href="#cb46-197" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span></span>
+<span id="cb46-198"><a href="#cb46-198" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">axis.text.x =</span> <span class="fu">element_text</span>(<span class="at">angle =</span> <span class="dv">20</span>, <span class="at">hjust =</span> <span class="dv">1</span>))</span>
+<span id="cb46-199"><a href="#cb46-199" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-200"><a href="#cb46-200" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-201"><a href="#cb46-201" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Box-Plot-Heating-Fuel}</span></span>
+<span id="cb46-202"><a href="#cb46-202" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(recs, <span class="fu">aes</span>(heat_fuel, log_btu)) <span class="sc">+</span></span>
+<span id="cb46-203"><a href="#cb46-203" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>() <span class="sc">+</span></span>
+<span id="cb46-204"><a href="#cb46-204" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="st">&quot;Total energy use, BTU (log scale)&quot;</span>,</span>
+<span id="cb46-205"><a href="#cb46-205" aria-hidden="true" tabindex="-1"></a>       <span class="at">title =</span> <span class="st">&quot;Energy use by main heating fuel&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-206"><a href="#cb46-206" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
+<span id="cb46-207"><a href="#cb46-207" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-208"><a href="#cb46-208" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-209"><a href="#cb46-209" aria-hidden="true" tabindex="-1"></a>Homes heated with natural gas, propane or fuel oil use more BTUs than homes heated with electricity. Wood heated homes look low, but that is partly because TOTALBTU does not include wood. Newer homes use slightly less energy than older homes, even though newer homes tend to be larger.</span>
+<span id="cb46-210"><a href="#cb46-210" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-211"><a href="#cb46-211" aria-hidden="true" tabindex="-1"></a><span class="fu">## Linear Models</span></span>
+<span id="cb46-212"><a href="#cb46-212" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-213"><a href="#cb46-213" aria-hidden="true" tabindex="-1"></a>I fit five weighted linear models. The first uses only SQFT. The second adds housing type and region. The next two add year built or heating fuel on their own, and the last uses all five predictors.</span>
+<span id="cb46-214"><a href="#cb46-214" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-215"><a href="#cb46-215" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Linear-Models}</span></span>
+<span id="cb46-216"><a href="#cb46-216" aria-hidden="true" tabindex="-1"></a>m1 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft, <span class="at">weights =</span> NWEIGHT)</span>
+<span id="cb46-217"><a href="#cb46-217" aria-hidden="true" tabindex="-1"></a>m2 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region, <span class="at">weights =</span> NWEIGHT)</span>
+<span id="cb46-218"><a href="#cb46-218" aria-hidden="true" tabindex="-1"></a>m3 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region <span class="sc">+</span> year_built, <span class="at">weights =</span> NWEIGHT)</span>
+<span id="cb46-219"><a href="#cb46-219" aria-hidden="true" tabindex="-1"></a>m4 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region <span class="sc">+</span> heat_fuel, <span class="at">weights =</span> NWEIGHT)</span>
+<span id="cb46-220"><a href="#cb46-220" aria-hidden="true" tabindex="-1"></a>m5 <span class="ot">&lt;-</span> <span class="fu">lm</span>(<span class="at">data =</span> recs, log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region <span class="sc">+</span> year_built <span class="sc">+</span> heat_fuel,</span>
+<span id="cb46-221"><a href="#cb46-221" aria-hidden="true" tabindex="-1"></a>         <span class="at">weights =</span> NWEIGHT)</span>
+<span id="cb46-222"><a href="#cb46-222" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-223"><a href="#cb46-223" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-224"><a href="#cb46-224" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-225"><a href="#cb46-225" aria-hidden="true" tabindex="-1"></a><span class="fu">### Survey Design</span></span>
+<span id="cb46-226"><a href="#cb46-226" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-227"><a href="#cb46-227" aria-hidden="true" tabindex="-1"></a>RECS is not a simple random sample. The EIA selects households with a complex sample design, and the weights in <span class="in">`lm()`</span> are treated as if some households were measured more precisely than others. That gives the right coefficients and R^2^, but the standard errors and p-values are not reliable.</span>
+<span id="cb46-228"><a href="#cb46-228" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-229"><a href="#cb46-229" aria-hidden="true" tabindex="-1"></a>To fix this, I use the 60 replicate weights the EIA provides with the R <span class="in">`survey`</span> package, following the EIA&#39;s <span class="co">[</span><span class="ot">microdata guide</span><span class="co">](https://www.eia.gov/consumption/residential/data/2020/pdf/microdata-guide.pdf)</span>. The survey models give the same coefficients as the <span class="in">`lm()`</span> models, but their standard errors and p-values account for the survey design. I use the <span class="in">`lm()`</span> models for adjusted R^2^ and RSS, and the survey models for p-values.</span>
+<span id="cb46-230"><a href="#cb46-230" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-231"><a href="#cb46-231" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Survey-Design}</span></span>
+<span id="cb46-232"><a href="#cb46-232" aria-hidden="true" tabindex="-1"></a>recs_design <span class="ot">&lt;-</span> <span class="fu">svrepdesign</span>(<span class="at">data =</span> recs, <span class="at">weights =</span> <span class="sc">~</span>NWEIGHT,</span>
+<span id="cb46-233"><a href="#cb46-233" aria-hidden="true" tabindex="-1"></a>                           <span class="at">repweights =</span> <span class="st">&quot;NWEIGHT[0-9]+&quot;</span>, <span class="at">type =</span> <span class="st">&quot;JK1&quot;</span>,</span>
+<span id="cb46-234"><a href="#cb46-234" aria-hidden="true" tabindex="-1"></a>                           <span class="at">combined.weights =</span> <span class="cn">TRUE</span>, <span class="at">scale =</span> <span class="dv">59</span><span class="sc">/</span><span class="dv">60</span>, <span class="at">mse =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb46-235"><a href="#cb46-235" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-236"><a href="#cb46-236" aria-hidden="true" tabindex="-1"></a>svy_m1 <span class="ot">&lt;-</span> <span class="fu">svyglm</span>(log_btu <span class="sc">~</span> log_sqft, <span class="at">design =</span> recs_design)</span>
+<span id="cb46-237"><a href="#cb46-237" aria-hidden="true" tabindex="-1"></a>svy_m2 <span class="ot">&lt;-</span> <span class="fu">svyglm</span>(log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region, <span class="at">design =</span> recs_design)</span>
+<span id="cb46-238"><a href="#cb46-238" aria-hidden="true" tabindex="-1"></a>svy_m5 <span class="ot">&lt;-</span> <span class="fu">svyglm</span>(log_btu <span class="sc">~</span> log_sqft <span class="sc">+</span> housing_type <span class="sc">+</span> region <span class="sc">+</span> year_built <span class="sc">+</span> heat_fuel,</span>
+<span id="cb46-239"><a href="#cb46-239" aria-hidden="true" tabindex="-1"></a>                 <span class="at">design =</span> recs_design)</span>
+<span id="cb46-240"><a href="#cb46-240" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-241"><a href="#cb46-241" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(svy_m1)</span>
+<span id="cb46-242"><a href="#cb46-242" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-243"><a href="#cb46-243" aria-hidden="true" tabindex="-1"></a><span class="fu">summary</span>(svy_m5)</span>
+<span id="cb46-244"><a href="#cb46-244" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-245"><a href="#cb46-245" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-246"><a href="#cb46-246" aria-hidden="true" tabindex="-1"></a>Since both BTUs and SQFT are logged, the SQFT coefficient in the full model means a 1% increase in SQFT is associated with about a 0.5% increase in BTUs. For the categorical variables, I convert each coefficient to a percent difference from the reference group.</span>
+<span id="cb46-247"><a href="#cb46-247" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-248"><a href="#cb46-248" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Percent-Differences}</span></span>
+<span id="cb46-249"><a href="#cb46-249" aria-hidden="true" tabindex="-1"></a>pct <span class="ot">&lt;-</span> <span class="fu">round</span>((<span class="fu">exp</span>(<span class="fu">coef</span>(m5)[<span class="sc">-</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>)]) <span class="sc">-</span> <span class="dv">1</span>) <span class="sc">*</span> <span class="dv">100</span>, <span class="dv">1</span>)</span>
+<span id="cb46-250"><a href="#cb46-250" aria-hidden="true" tabindex="-1"></a><span class="fu">data.frame</span>(<span class="at">Term =</span> <span class="fu">names</span>(pct), <span class="at">Percent_difference =</span> pct, <span class="at">row.names =</span> <span class="cn">NULL</span>)</span>
+<span id="cb46-251"><a href="#cb46-251" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-252"><a href="#cb46-252" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-253"><a href="#cb46-253" aria-hidden="true" tabindex="-1"></a>All of the results below compare homes with the same SQFT and the same values for the other predictors.</span>
+<span id="cb46-254"><a href="#cb46-254" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-255"><a href="#cb46-255" aria-hidden="true" tabindex="-1"></a>**Heating fuel.** Compared to homes heated with natural gas:</span>
+<span id="cb46-256"><a href="#cb46-256" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-257"><a href="#cb46-257" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Electric heated homes use about 39% fewer BTUs.</span>
+<span id="cb46-258"><a href="#cb46-258" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Propane heated homes use about 7% fewer, and fuel oil heated homes use about 8% more.</span>
+<span id="cb46-259"><a href="#cb46-259" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Homes with no heating use about 42% fewer.</span>
+<span id="cb46-260"><a href="#cb46-260" aria-hidden="true" tabindex="-1"></a><span class="ss">- </span>Wood heated homes use about 52% fewer, but this is mostly because wood is not counted in TOTALBTU.</span>
+<span id="cb46-261"><a href="#cb46-261" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-262"><a href="#cb46-262" aria-hidden="true" tabindex="-1"></a>The electricity result makes sense because RECS measures energy used at the home. Electric heat, especially heat pumps, delivers more heat per BTU on site than burning gas. The energy lost at the power plant is not counted.</span>
+<span id="cb46-263"><a href="#cb46-263" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-264"><a href="#cb46-264" aria-hidden="true" tabindex="-1"></a>**Year built.** Energy use goes down steadily for newer homes. Compared to homes built before 1950, homes built in 2000-2009 use about 11% less energy, and homes built in 2016-2020 use about 22% less.</span>
+<span id="cb46-265"><a href="#cb46-265" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-266"><a href="#cb46-266" aria-hidden="true" tabindex="-1"></a>**Housing type.** Compared to detached single-family homes, attached homes use about 19% less, apartments in 2-4 unit buildings use about 22% less, and apartments in 5+ unit buildings use about 39% less. Mobile homes are no longer significantly different (p = 0.21).</span>
+<span id="cb46-267"><a href="#cb46-267" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-268"><a href="#cb46-268" aria-hidden="true" tabindex="-1"></a>**Region.** Compared to the Northeast, the Midwest uses about 7% more, the South about 10% less, and the West about 22% less. These differences are smaller than in m2, because some of the regional difference was really a difference in heating fuel.</span>
+<span id="cb46-269"><a href="#cb46-269" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-270"><a href="#cb46-270" aria-hidden="true" tabindex="-1"></a><span class="fu">### Model Comparison</span></span>
+<span id="cb46-271"><a href="#cb46-271" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-272"><a href="#cb46-272" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Model-Comparison}</span></span>
+<span id="cb46-273"><a href="#cb46-273" aria-hidden="true" tabindex="-1"></a>models <span class="ot">&lt;-</span> <span class="fu">list</span>(m1, m2, m3, m4, m5)</span>
+<span id="cb46-274"><a href="#cb46-274" aria-hidden="true" tabindex="-1"></a>model_comparison <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb46-275"><a href="#cb46-275" aria-hidden="true" tabindex="-1"></a>  <span class="at">Model =</span> <span class="fu">c</span>(<span class="st">&quot;m1: log(SQFT)&quot;</span>,</span>
+<span id="cb46-276"><a href="#cb46-276" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m2: m1 + Housing type + Region&quot;</span>,</span>
+<span id="cb46-277"><a href="#cb46-277" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m3: m2 + Year built&quot;</span>,</span>
+<span id="cb46-278"><a href="#cb46-278" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m4: m2 + Heating fuel&quot;</span>,</span>
+<span id="cb46-279"><a href="#cb46-279" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;m5: m2 + Year built + Heating fuel&quot;</span>),</span>
+<span id="cb46-280"><a href="#cb46-280" aria-hidden="true" tabindex="-1"></a>  <span class="at">Adj_R_squared =</span> <span class="fu">sapply</span>(models, <span class="cf">function</span>(m) <span class="fu">summary</span>(m)<span class="sc">$</span>adj.r.squared),</span>
+<span id="cb46-281"><a href="#cb46-281" aria-hidden="true" tabindex="-1"></a>  <span class="at">RSS =</span> <span class="fu">sapply</span>(models, deviance),</span>
+<span id="cb46-282"><a href="#cb46-282" aria-hidden="true" tabindex="-1"></a>  <span class="at">Observations =</span> <span class="fu">sapply</span>(models, nobs)</span>
+<span id="cb46-283"><a href="#cb46-283" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb46-284"><a href="#cb46-284" aria-hidden="true" tabindex="-1"></a>model_comparison<span class="sc">$</span>Adj_R_squared <span class="ot">&lt;-</span> <span class="fu">round</span>(model_comparison<span class="sc">$</span>Adj_R_squared, <span class="dv">3</span>)</span>
+<span id="cb46-285"><a href="#cb46-285" aria-hidden="true" tabindex="-1"></a>model_comparison<span class="sc">$</span>RSS <span class="ot">&lt;-</span> <span class="fu">round</span>(model_comparison<span class="sc">$</span>RSS)</span>
+<span id="cb46-286"><a href="#cb46-286" aria-hidden="true" tabindex="-1"></a>model_comparison</span>
+<span id="cb46-287"><a href="#cb46-287" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-288"><a href="#cb46-288" aria-hidden="true" tabindex="-1"></a><span class="co"># Does each step improve the model? (design-based Wald tests)</span></span>
+<span id="cb46-289"><a href="#cb46-289" aria-hidden="true" tabindex="-1"></a><span class="fu">regTermTest</span>(svy_m2, <span class="sc">~</span> housing_type <span class="sc">+</span> region)</span>
+<span id="cb46-290"><a href="#cb46-290" aria-hidden="true" tabindex="-1"></a><span class="fu">regTermTest</span>(svy_m5, <span class="sc">~</span> year_built <span class="sc">+</span> heat_fuel)</span>
+<span id="cb46-291"><a href="#cb46-291" aria-hidden="true" tabindex="-1"></a><span class="fu">regTermTest</span>(svy_m5, <span class="sc">~</span> year_built)</span>
+<span id="cb46-292"><a href="#cb46-292" aria-hidden="true" tabindex="-1"></a><span class="fu">regTermTest</span>(svy_m5, <span class="sc">~</span> heat_fuel)</span>
+<span id="cb46-293"><a href="#cb46-293" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-294"><a href="#cb46-294" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-295"><a href="#cb46-295" aria-hidden="true" tabindex="-1"></a>All five models use the same 18,496 households, so the comparisons are fair. Housing type and region raise the adjusted R^2^ from 0.339 to 0.509. On top of that, heating fuel is the biggest single gain, raising it to 0.624. Year built adds less, raising m2 to 0.522 on its own. The full model has an adjusted R^2^ of 0.629.</span>
+<span id="cb46-296"><a href="#cb46-296" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-297"><a href="#cb46-297" aria-hidden="true" tabindex="-1"></a>Since the survey models do not have an RSS, I test each step with a Wald test instead of an ANOVA. The tests show each step is a significant improvement, and year built and heating fuel are each significant on their own. Compared to the SQFT model, the full model reduces the RSS by about 44%.</span>
+<span id="cb46-298"><a href="#cb46-298" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-299"><a href="#cb46-299" aria-hidden="true" tabindex="-1"></a><span class="fu">### Checking Conditions</span></span>
+<span id="cb46-300"><a href="#cb46-300" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-301"><a href="#cb46-301" aria-hidden="true" tabindex="-1"></a>Linear regression assumes a linear relationship, nearly normal residuals, constant variability of residuals, and independent observations. I check these for the SQFT model (m1) and the full model (m5).</span>
+<span id="cb46-302"><a href="#cb46-302" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-303"><a href="#cb46-303" aria-hidden="true" tabindex="-1"></a><span class="in">```{r Residual-Plots}</span></span>
+<span id="cb46-304"><a href="#cb46-304" aria-hidden="true" tabindex="-1"></a>diag_data_m1 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">fitted =</span> <span class="fu">fitted</span>(m1), <span class="at">residuals =</span> <span class="fu">resid</span>(m1))</span>
+<span id="cb46-305"><a href="#cb46-305" aria-hidden="true" tabindex="-1"></a>diag_data_m5 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">fitted =</span> <span class="fu">fitted</span>(m5), <span class="at">residuals =</span> <span class="fu">resid</span>(m5))</span>
+<span id="cb46-306"><a href="#cb46-306" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-307"><a href="#cb46-307" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(fitted, residuals)) <span class="sc">+</span></span>
+<span id="cb46-308"><a href="#cb46-308" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
+<span id="cb46-309"><a href="#cb46-309" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_hline</span>(<span class="at">yintercept =</span> <span class="dv">0</span>, <span class="at">linetype =</span> <span class="st">&quot;dashed&quot;</span>, <span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-310"><a href="#cb46-310" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Residuals vs. Fitted Values (m1)&quot;</span>,</span>
+<span id="cb46-311"><a href="#cb46-311" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Fitted log(BTU)&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Residuals&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-312"><a href="#cb46-312" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
+<span id="cb46-313"><a href="#cb46-313" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-314"><a href="#cb46-314" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(residuals)) <span class="sc">+</span></span>
+<span id="cb46-315"><a href="#cb46-315" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">bins =</span> <span class="dv">50</span>) <span class="sc">+</span></span>
+<span id="cb46-316"><a href="#cb46-316" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Distribution of Residuals (m1)&quot;</span>, <span class="at">x =</span> <span class="st">&quot;Residuals&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Count&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-317"><a href="#cb46-317" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
+<span id="cb46-318"><a href="#cb46-318" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-319"><a href="#cb46-319" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m1, <span class="fu">aes</span>(<span class="at">sample =</span> residuals)) <span class="sc">+</span></span>
+<span id="cb46-320"><a href="#cb46-320" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
+<span id="cb46-321"><a href="#cb46-321" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq_line</span>(<span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-322"><a href="#cb46-322" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Normal Q-Q Plot of Residuals (m1)&quot;</span>,</span>
+<span id="cb46-323"><a href="#cb46-323" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Theoretical quantiles&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Sample quantiles&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-324"><a href="#cb46-324" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
+<span id="cb46-325"><a href="#cb46-325" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-326"><a href="#cb46-326" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-327"><a href="#cb46-327" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(fitted, residuals)) <span class="sc">+</span></span>
+<span id="cb46-328"><a href="#cb46-328" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
+<span id="cb46-329"><a href="#cb46-329" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_hline</span>(<span class="at">yintercept =</span> <span class="dv">0</span>, <span class="at">linetype =</span> <span class="st">&quot;dashed&quot;</span>, <span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-330"><a href="#cb46-330" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Residuals vs. Fitted Values (m5)&quot;</span>,</span>
+<span id="cb46-331"><a href="#cb46-331" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Fitted log(BTU)&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Residuals&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-332"><a href="#cb46-332" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
+<span id="cb46-333"><a href="#cb46-333" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-334"><a href="#cb46-334" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(residuals)) <span class="sc">+</span></span>
+<span id="cb46-335"><a href="#cb46-335" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_histogram</span>(<span class="at">bins =</span> <span class="dv">50</span>) <span class="sc">+</span></span>
+<span id="cb46-336"><a href="#cb46-336" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Distribution of Residuals (m5)&quot;</span>, <span class="at">x =</span> <span class="st">&quot;Residuals&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Count&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-337"><a href="#cb46-337" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
+<span id="cb46-338"><a href="#cb46-338" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-339"><a href="#cb46-339" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(diag_data_m5, <span class="fu">aes</span>(<span class="at">sample =</span> residuals)) <span class="sc">+</span></span>
+<span id="cb46-340"><a href="#cb46-340" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
+<span id="cb46-341"><a href="#cb46-341" aria-hidden="true" tabindex="-1"></a>  <span class="fu">stat_qq_line</span>(<span class="at">color =</span> <span class="st">&quot;red&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-342"><a href="#cb46-342" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">title =</span> <span class="st">&quot;Normal Q-Q Plot of Residuals (m5)&quot;</span>,</span>
+<span id="cb46-343"><a href="#cb46-343" aria-hidden="true" tabindex="-1"></a>       <span class="at">x =</span> <span class="st">&quot;Theoretical quantiles&quot;</span>, <span class="at">y =</span> <span class="st">&quot;Sample quantiles&quot;</span>) <span class="sc">+</span></span>
+<span id="cb46-344"><a href="#cb46-344" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
+<span id="cb46-345"><a href="#cb46-345" aria-hidden="true" tabindex="-1"></a><span class="in">```</span></span>
+<span id="cb46-346"><a href="#cb46-346" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-347"><a href="#cb46-347" aria-hidden="true" tabindex="-1"></a>From the plots above it can be seen that both models meet the linearity condition. The residuals are randomly spread around zero and there is no curved pattern. The vertical stripes in the SQFT model residual plot come from square footage being reported in rounded values, not from a problem with the model.</span>
+<span id="cb46-348"><a href="#cb46-348" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-349"><a href="#cb46-349" aria-hidden="true" tabindex="-1"></a>Both models also meet the constant variability condition. The spread of the residuals stays roughly the same across the fitted values, with only a slight narrowing at the highest fitted values.</span>
+<span id="cb46-350"><a href="#cb46-350" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-351"><a href="#cb46-351" aria-hidden="true" tabindex="-1"></a>The residuals are not perfectly normal. The histograms and Q-Q plots show the residuals are slightly left skewed, with a long lower tail of households that use much less energy than predicted. However, the center of the distribution follows the normal line closely, and with over 18,000 observations, this skew is not a major concern.</span>
+<span id="cb46-352"><a href="#cb46-352" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-353"><a href="#cb46-353" aria-hidden="true" tabindex="-1"></a>Lastly, the independence condition. RECS uses a complex sample design, so households are not selected completely independently of each other. Instead of assuming independence, I use the EIA&#39;s replicate weights, which account for the sample design when calculating the standard errors and p-values.</span>
+<span id="cb46-354"><a href="#cb46-354" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-355"><a href="#cb46-355" aria-hidden="true" tabindex="-1"></a><span class="fu">## Conclusion</span></span>
+<span id="cb46-356"><a href="#cb46-356" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-357"><a href="#cb46-357" aria-hidden="true" tabindex="-1"></a>The goal of this project was to see how well SQFT predicts residential energy usage, and how much the model improves with housing type, census region, year built and main heating fuel. I wanted to find easy to find data points that improve large scale energy estimations. SQFT is a strong predictor on its own, but it leaves a lot out.</span>
+<span id="cb46-358"><a href="#cb46-358" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-359"><a href="#cb46-359" aria-hidden="true" tabindex="-1"></a>The SQFT model had an adjusted R^2^ of 0.339. The full multi-linear model raised it to 0.629 and reduced the RSS by about 44%. This is a large improvement, not just a statistically significant one.</span>
+<span id="cb46-360"><a href="#cb46-360" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-361"><a href="#cb46-361" aria-hidden="true" tabindex="-1"></a>Main heating fuel was the most useful addition. Homes heated with electricity use about 39% fewer BTUs on site than similar homes heated with natural gas. Housing type also matters after accounting for size. An apartment in a large building uses about 39% less energy than a detached house with the same SQFT, likely because shared walls reduce heating and cooling loss. Newer homes use less energy, with homes built since 2016 using about 22% less than homes built before 1950.</span>
+<span id="cb46-362"><a href="#cb46-362" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-363"><a href="#cb46-363" aria-hidden="true" tabindex="-1"></a>This suggests that estimating energy usage by SQFT alone, as in the EIA&#39;s square footage bands, misses a lot of variation. Knowing how a home is heated, what type of home it is, and when it was built gives a much better estimate.</span>
+<span id="cb46-364"><a href="#cb46-364" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-365"><a href="#cb46-365" aria-hidden="true" tabindex="-1"></a><span class="fu">### Limitations</span></span>
+<span id="cb46-366"><a href="#cb46-366" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-367"><a href="#cb46-367" aria-hidden="true" tabindex="-1"></a>The residuals were slightly left skewed, with a long tail of households using much less energy than predicted. Square footage is respondent reported and often rounded, which shows up as vertical stripes in the SQFT model residual plot.</span>
+<span id="cb46-368"><a href="#cb46-368" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-369"><a href="#cb46-369" aria-hidden="true" tabindex="-1"></a>TOTALBTU only counts electricity, natural gas, propane and fuel oil. Homes heated with wood look like they use much less energy than they really do. TOTALBTU also measures energy used at the home, not at the power plant, so electric homes look more efficient than they would in a source energy or carbon comparison.</span>
+<span id="cb46-370"><a href="#cb46-370" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-371"><a href="#cb46-371" aria-hidden="true" tabindex="-1"></a>Even the best model explains about 63% of the variation in energy usage, so there are other factors not included, such as number of occupants, insulation and climate.</span>
+<span id="cb46-372"><a href="#cb46-372" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-373"><a href="#cb46-373" aria-hidden="true" tabindex="-1"></a><span class="fu">### Future Research</span></span>
+<span id="cb46-374"><a href="#cb46-374" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-375"><a href="#cb46-375" aria-hidden="true" tabindex="-1"></a>In the future, I would like to use climate data, like heating and cooling degree days, instead of broad census regions. It would also be interesting to repeat this analysis with the 2024 RECS once total BTU data is available.</span>
+<span id="cb46-376"><a href="#cb46-376" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-377"><a href="#cb46-377" aria-hidden="true" tabindex="-1"></a><span class="fu">## References</span></span>
+<span id="cb46-378"><a href="#cb46-378" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-379"><a href="#cb46-379" aria-hidden="true" tabindex="-1"></a>Diez, D., Çetinkaya-Rundel, M., &amp; Barr, C. D. (2019). *OpenIntro statistics* (4th ed.). OpenIntro. <span class="ot">&lt;https://www.openintro.org/book/os/&gt;</span></span>
+<span id="cb46-380"><a href="#cb46-380" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-381"><a href="#cb46-381" aria-hidden="true" tabindex="-1"></a>U.S. Energy Information Administration. (2023). *2020 Residential Energy Consumption Survey (RECS) public use microdata file* (Version 7) <span class="sc">\[</span>Data set<span class="sc">\]</span>. <span class="ot">&lt;https://www.eia.gov/consumption/residential/data/2020/csv/recs2020_public_v7.csv&gt;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button" data-in-quarto-modal><i class="bi"></i></button></div>
 </div></div></div></div></div>
 </div> <!-- /content -->
 

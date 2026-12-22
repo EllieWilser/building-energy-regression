@@ -21,11 +21,13 @@ execute:
 
 ## Abstract
 
+My analysis is motivated by finding ways to improve energy estimations using easy to find data points for large scale estimations. When estimating energy use for thousands of homes at once, detailed data like insulation, appliances and utility bills is usually not available. Square footage, housing type, location, year built and heating fuel are much easier to find.
+
 Square footage is the most common way to estimate how much energy a home uses. The U.S. Energy Information Administration (EIA) even reports consumption by square footage band. In this project I test how well SQFT predicts household energy use on its own, and how much the model improves when I add housing type, census region, year built and main heating fuel.
 
-I used the EIA's 2020 Residential Energy Consumption Survey (RECS), which covers 18,496 U.S. households. After log transforming BTUs and SQFT, I built weighted linear models using the RECS sampling weights.
+I used the EIA's 2020 Residential Energy Consumption Survey (RECS), which covers 18,496 U.S. households. After log transforming BTUs and SQFT, I built weighted linear models using the RECS sampling weights, and used the RECS replicate weights to get standard errors and p-values that account for the survey design.
 
-SQFT alone has an adjusted R^2^ of 0.340. Adding housing type and region raises it to 0.509, and adding year built and main heating fuel raises it to 0.629. The full multi-linear model reduces the RSS by about 44% compared to the SQFT model. Main heating fuel is the biggest single addition. Holding everything else constant, homes heated with electricity use about 39% fewer BTUs than homes heated with natural gas, and apartments in large buildings use about 39% less than detached single-family homes.
+SQFT alone has an adjusted R^2^ of 0.339. Adding housing type and region raises it to 0.509, and adding year built and main heating fuel raises it to 0.629. The full multi-linear model reduces the RSS by about 44% compared to the SQFT model. Main heating fuel is the biggest single addition. Holding everything else constant, homes heated with electricity use about 39% fewer BTUs than homes heated with natural gas, and apartments in large buildings use about 39% less than detached single-family homes.
 
 ## Research Question
 
@@ -39,11 +41,13 @@ The data comes from the [2020 RECS](https://www.eia.gov/consumption/residential/
 
 library(dplyr)
 library(ggplot2)
+library(survey)
 
 raw_recs <- read.csv("https://www.eia.gov/consumption/residential/data/2020/csv/recs2020_public_v7.csv")
 
 recs <- raw_recs |>
-  select(DOEID, TOTALBTU, SQFTEST, TYPEHUQ, REGIONC, YEARMADERANGE, FUELHEAT, NWEIGHT) |>
+  select(DOEID, TOTALBTU, SQFTEST, TYPEHUQ, REGIONC, YEARMADERANGE, FUELHEAT, NWEIGHT,
+         num_range("NWEIGHT", 1:60)) |>
   filter(!is.na(TOTALBTU), SQFTEST > 0)
 ```
 
@@ -59,16 +63,17 @@ recs <- raw_recs |>
 | YEARMADERANGE | Year range the home was built: 1 = before 1950, 2 = 1950-1959, 3 = 1960-1969, 4 = 1970-1979, 5 = 1980-1989, 6 = 1990-1999, 7 = 2000-2009, 8 = 2010-2015, 9 = 2016-2020 | Categorical | Explanatory | None |
 | FUELHEAT | Main space heating fuel: 1 = natural gas, 2 = propane, 3 = fuel oil, 5 = electricity, 7 = wood or pellets, 99 = other, -2 = not applicable (no heating) | Categorical | Explanatory | None |
 | NWEIGHT | Final sampling weight: number of U.S. households each case represents | Numerical | Survey weight | Households |
+| NWEIGHT1-NWEIGHT60 | Jackknife replicate weights, used to estimate standard errors | Numerical | Survey weight | Households |
 
 ## Data Cleaning and Exploratory Data Analysis
 
 ### Missing Values
 
-I will start by doing basic data cleaning and preparation. In the RECS survey, negative numbers symbolize missing values, so I will convert all negative numbers to NA. The one exception is FUELHEAT. A value of -2 means the home has no heating equipment, which is real information and not missing. I leave FUELHEAT out of this step so those 751 homes are not dropped.
+I will start by doing basic data cleaning and preparation. In the RECS survey, negative numbers symbolize missing values, so I will convert all negative numbers to NA. The one exception is FUELHEAT. A value of -2 means the home has no heating equipment, which is real information and not missing. I leave FUELHEAT out of this step so those 751 homes are not dropped. I also leave the weights out of this step so they are not changed.
 
 ```{r Missing-Values}
 recs <- recs |>
-  mutate(across(where(is.numeric) & !FUELHEAT, ~ ifelse(. < 0, NA, .)))
+  mutate(across(where(is.numeric) & !FUELHEAT & !starts_with("NWEIGHT"), ~ ifelse(. < 0, NA, .)))
 ```
 
 ### Categorical Variables
@@ -215,9 +220,27 @@ m4 <- lm(data = recs, log_btu ~ log_sqft + housing_type + region + heat_fuel, we
 m5 <- lm(data = recs, log_btu ~ log_sqft + housing_type + region + year_built + heat_fuel,
          weights = NWEIGHT)
 
-summary(m1)
+```
 
-summary(m5)
+### Survey Design
+
+RECS is not a simple random sample. The EIA selects households with a complex sample design, and the weights in `lm()` are treated as if some households were measured more precisely than others. That gives the right coefficients and R^2^, but the standard errors and p-values are not reliable.
+
+To fix this, I use the 60 replicate weights the EIA provides with the R `survey` package, following the EIA's [microdata guide](https://www.eia.gov/consumption/residential/data/2020/pdf/microdata-guide.pdf). The survey models give the same coefficients as the `lm()` models, but their standard errors and p-values account for the survey design. I use the `lm()` models for adjusted R^2^ and RSS, and the survey models for p-values.
+
+```{r Survey-Design}
+recs_design <- svrepdesign(data = recs, weights = ~NWEIGHT,
+                           repweights = "NWEIGHT[0-9]+", type = "JK1",
+                           combined.weights = TRUE, scale = 59/60, mse = TRUE)
+
+svy_m1 <- svyglm(log_btu ~ log_sqft, design = recs_design)
+svy_m2 <- svyglm(log_btu ~ log_sqft + housing_type + region, design = recs_design)
+svy_m5 <- svyglm(log_btu ~ log_sqft + housing_type + region + year_built + heat_fuel,
+                 design = recs_design)
+
+summary(svy_m1)
+
+summary(svy_m5)
 ```
 
 Since both BTUs and SQFT are logged, the SQFT coefficient in the full model means a 1% increase in SQFT is associated with about a 0.5% increase in BTUs. For the categorical variables, I convert each coefficient to a percent difference from the reference group.
@@ -240,7 +263,7 @@ The electricity result makes sense because RECS measures energy used at the home
 
 **Year built.** Energy use goes down steadily for newer homes. Compared to homes built before 1950, homes built in 2000-2009 use about 11% less energy, and homes built in 2016-2020 use about 22% less.
 
-**Housing type.** Compared to detached single-family homes, attached homes use about 19% less, apartments in 2-4 unit buildings use about 22% less, and apartments in 5+ unit buildings use about 39% less. Mobile homes are no longer significantly different (p = 0.09).
+**Housing type.** Compared to detached single-family homes, attached homes use about 19% less, apartments in 2-4 unit buildings use about 22% less, and apartments in 5+ unit buildings use about 39% less. Mobile homes are no longer significantly different (p = 0.21).
 
 **Region.** Compared to the Northeast, the Midwest uses about 7% more, the South about 10% less, and the West about 22% less. These differences are smaller than in m2, because some of the regional difference was really a difference in heating fuel.
 
@@ -262,12 +285,16 @@ model_comparison$Adj_R_squared <- round(model_comparison$Adj_R_squared, 3)
 model_comparison$RSS <- round(model_comparison$RSS)
 model_comparison
 
-anova(m1, m2, m5)
+# Does each step improve the model? (design-based Wald tests)
+regTermTest(svy_m2, ~ housing_type + region)
+regTermTest(svy_m5, ~ year_built + heat_fuel)
+regTermTest(svy_m5, ~ year_built)
+regTermTest(svy_m5, ~ heat_fuel)
 ```
 
-All five models use the same 18,496 households, so the comparisons are fair. Housing type and region raise the adjusted R^2^ from 0.340 to 0.509. On top of that, heating fuel is the biggest single gain, raising it to 0.624. Year built adds less, raising m2 to 0.522 on its own. The full model has an adjusted R^2^ of 0.629.
+All five models use the same 18,496 households, so the comparisons are fair. Housing type and region raise the adjusted R^2^ from 0.339 to 0.509. On top of that, heating fuel is the biggest single gain, raising it to 0.624. Year built adds less, raising m2 to 0.522 on its own. The full model has an adjusted R^2^ of 0.629.
 
-The ANOVA shows each step is a significant improvement. Compared to the SQFT model, the full model reduces the RSS by about 44%.
+Since the survey models do not have an RSS, I test each step with a Wald test instead of an ANOVA. The tests show each step is a significant improvement, and year built and heating fuel are each significant on their own. Compared to the SQFT model, the full model reduces the RSS by about 44%.
 
 ### Checking Conditions
 
@@ -323,13 +350,13 @@ Both models also meet the constant variability condition. The spread of the resi
 
 The residuals are not perfectly normal. The histograms and Q-Q plots show the residuals are slightly left skewed, with a long lower tail of households that use much less energy than predicted. However, the center of the distribution follows the normal line closely, and with over 18,000 observations, this skew is not a major concern.
 
-Lastly, the independence condition is met. The RECS households were randomly sampled and make up far less than 10% of all U.S. households, so the observations can be treated as independent.
+Lastly, the independence condition. RECS uses a complex sample design, so households are not selected completely independently of each other. Instead of assuming independence, I use the EIA's replicate weights, which account for the sample design when calculating the standard errors and p-values.
 
 ## Conclusion
 
-The goal of this project was to see how well SQFT predicts residential energy usage, and how much the model improves with housing type, census region, year built and main heating fuel. SQFT is a strong predictor on its own, but it leaves a lot out.
+The goal of this project was to see how well SQFT predicts residential energy usage, and how much the model improves with housing type, census region, year built and main heating fuel. I wanted to find easy to find data points that improve large scale energy estimations. SQFT is a strong predictor on its own, but it leaves a lot out.
 
-The SQFT model had an adjusted R^2^ of 0.340. The full multi-linear model raised it to 0.629 and reduced the RSS by about 44%. This is a large improvement, not just a statistically significant one.
+The SQFT model had an adjusted R^2^ of 0.339. The full multi-linear model raised it to 0.629 and reduced the RSS by about 44%. This is a large improvement, not just a statistically significant one.
 
 Main heating fuel was the most useful addition. Homes heated with electricity use about 39% fewer BTUs on site than similar homes heated with natural gas. Housing type also matters after accounting for size. An apartment in a large building uses about 39% less energy than a detached house with the same SQFT, likely because shared walls reduce heating and cooling loss. Newer homes use less energy, with homes built since 2016 using about 22% less than homes built before 1950.
 

@@ -1,0 +1,420 @@
+---
+title: "Commercial Building Energy Consumption: What Drives Building BTUs Beyond Square Footage?"
+subtitle: "Weighted regression on the 2018 Commercial Buildings Energy Consumption Survey"
+author: "Ellie Wilser"
+editor: visual
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-location: left
+    toc-depth: 3
+    code-summary: "Show code"
+    code-tools: true
+    df-print: paged
+    smooth-scroll: true
+    embed-resources: true
+execute:
+  message: false
+  warning: false
+---
+
+## Abstract
+
+My analysis is motivated by finding ways to improve energy estimations using easy to find data points for large scale estimations. When estimating energy use for thousands of buildings at once, such as a city's building stock, detailed data like equipment, schedules and utility bills is usually not available. Square footage, building type, location, year built and main heating fuel are much easier to find. They are often in property records or can be looked up for each building.
+
+This is a companion to my analysis of the Residential Energy Consumption Survey (RECS). Here I repeat the same steps with the U.S. Energy Information Administration's (EIA) 2018 Commercial Buildings Energy Consumption Survey (CBECS), which covers 6,436 U.S. commercial buildings. I test how well SQFT predicts building energy use on its own, and how much the model improves when I add building type, census region, year built and main heating fuel. After log transforming BTUs and SQFT, I built weighted linear models using the CBECS sampling weights, and used the CBECS replicate weights to get standard errors and p-values that account for the survey design.
+
+SQFT alone has an adjusted R^2^ of 0.536. Adding building type and region raises it to 0.699, and adding year built and main heating fuel raises it to 0.752. The full multi-linear model reduces the RSS by about 47% compared to the SQFT model. Building type is the biggest single addition. Holding everything else constant, restaurants and grocery stores use about four times as many BTUs as offices, and warehouses use about 53% less. Buildings heated with electricity use about 35% fewer BTUs than buildings heated with natural gas.
+
+## Research Question
+
+How well does square footage predict total annual energy consumption (BTUs) in U.S. commercial buildings, and how much does a multi-linear model improve when I add building type, census region, year built and main heating fuel?
+
+## Data
+
+The data comes from the [2018 CBECS](https://www.eia.gov/consumption/commercial/data/2018/index.php?view=microdata), which is the most recent CBECS with public energy use data. Each case is one U.S. commercial building. The EIA combines a building survey on the building and its equipment with data from each building's energy suppliers. This is an observational study, so I can only show associations, not causation.
+
+Like in my RECS analysis, I use the main heating fuel. CBECS also records the type of main heating equipment, such as a boiler or heat pump, but I do not use it. That level of detail is not easy to get at a large scale, which goes against the goal of this analysis. The fuel used for heating is much easier to find.
+
+```{r Data-Preparation}
+
+library(dplyr)
+library(ggplot2)
+library(survey)
+
+raw_cbecs <- read.csv("https://www.eia.gov/consumption/commercial/data/2018/xls/cbecs2018_final_public.csv")
+
+cbecs <- raw_cbecs |>
+  select(PUBID, MFBTU, SQFT, PBA, REGION, YRCONC, HT1,
+         NGHT1, ELHT1, PRHT1, FKHT1, STHT1, HWHT1, WOHT1, COHT1, SOHT1, OTHT1,
+         FINALWT, num_range("FINALWT", 1:151))
+```
+
+### Variable Descriptions
+
+| **Variable** | **Description** | **Type** | **Role** | **Units** |
+|----|----|----|----|----|
+| PUBID | Unique identifier for each building in the survey | Identifier | ID | None |
+| MFBTU | Total annual major fuel use (electricity, natural gas, fuel oil, and district heat) | Numerical | Response | Thousand BTU |
+| SQFT | Gross square footage of the building | Numerical | Explanatory | Square feet |
+| PBA | Principal building activity: 1 = vacant, 2 = office, 4 = laboratory, 5 = nonrefrigerated warehouse, 6 = food sales, 7 = public order and safety, 8 = outpatient health care, 11 = refrigerated warehouse, 12 = religious worship, 13 = public assembly, 14 = education, 15 = food service, 16 = inpatient health care, 17 = nursing, 18 = lodging, 23 = strip shopping center, 24 = enclosed mall, 25 = retail other than mall, 26 = service, 91 = other | Categorical | Explanatory | None |
+| REGION | Census region: 1 = Northeast, 2 = Midwest, 3 = South, 4 = West | Categorical | Explanatory | None |
+| YRCONC | Year of construction: 2 = before 1946, 3 = 1946-1959, 4 = 1960-1969, 5 = 1970-1979, 6 = 1980-1989, 7 = 1990-1999, 8 = 2000-2012, 9 = 2013-2018 | Categorical | Explanatory | None |
+| HT1 | Whether any energy is used for main heating: 1 = yes, 2 = no (building is not heated) | Categorical | Explanatory | None |
+| NGHT1, ELHT1, PRHT1, FKHT1, STHT1, HWHT1, WOHT1, COHT1, SOHT1, OTHT1 | Main heating fuel is natural gas, electricity, propane, fuel oil, district steam, district hot water, wood, coal, solar or other: 1 = yes, 2 = no | Categorical | Explanatory | None |
+| FINALWT | Final sampling weight: number of U.S. commercial buildings each case represents | Numerical | Survey weight | Buildings |
+| FINALWT1-FINALWT151 | Jackknife replicate weights, used to estimate standard errors | Numerical | Survey weight | Buildings |
+
+## Data Cleaning and Exploratory Data Analysis
+
+### Missing Values
+
+Unlike RECS, CBECS stores missing values as blanks instead of negative numbers, so they are already `NA`. MFBTU is missing for 79 buildings, mostly vacant buildings and warehouses with no reported energy use. I remove these buildings since they have no response value.
+
+Buildings that are not heated have HT1 = 2. Like the homes with no heating in RECS, this is real information and not missing, so I keep these buildings as their own "No heating" category.
+
+```{r Missing-Values}
+colSums(is.na(cbecs))
+
+cbecs <- cbecs |> filter(!is.na(MFBTU))
+```
+
+### Categorical Variables
+
+Building type, region, year built and heating fuel are all stored as number codes. I will convert them to labeled factors.
+
+CBECS has 20 building types. I combine a few that are small or very similar, close to how the EIA groups them in its own tables. Refrigerated and nonrefrigerated warehouses become "Warehouse and storage", the three kinds of retail become "Retail", and laboratories are combined with "Other".
+
+CBECS stores main heating fuel as a separate yes or no question for each fuel. I combine these into one heating fuel variable. Each heated building reports exactly one main heating fuel, which I check below. District steam and district hot water are combined into "District heat", and wood, coal, solar and other fuels are combined into "Other" because only 28 buildings use them.
+
+The reference groups are offices, the Northeast, buildings built before 1946, and natural gas heating. The other categories are compared against them.
+
+```{r Factors}
+cbecs <- cbecs |>
+  mutate(
+    building_type = case_when(
+      PBA == 2 ~ "Office",
+      PBA == 14 ~ "Education",
+      PBA %in% c(5, 11) ~ "Warehouse and storage",
+      PBA %in% c(23, 24, 25) ~ "Retail",
+      PBA == 13 ~ "Public assembly",
+      PBA == 18 ~ "Lodging",
+      PBA == 26 ~ "Service",
+      PBA == 16 ~ "Inpatient health care",
+      PBA == 12 ~ "Religious worship",
+      PBA == 15 ~ "Food service",
+      PBA == 8 ~ "Outpatient health care",
+      PBA == 17 ~ "Nursing",
+      PBA == 7 ~ "Public order and safety",
+      PBA == 6 ~ "Food sales",
+      PBA == 1 ~ "Vacant",
+      PBA %in% c(4, 91) ~ "Other"
+    ),
+    building_type = relevel(factor(building_type), ref = "Office"),
+    region = factor(REGION, levels = 1:4,
+                    labels = c("Northeast", "Midwest", "South", "West")),
+    year_built = factor(YRCONC, levels = 2:9,
+                        labels = c("Before 1946", "1946-1959", "1960-1969",
+                                   "1970-1979", "1980-1989", "1990-1999",
+                                   "2000-2012", "2013-2018")),
+    heat_fuel = case_when(
+      HT1 == 2 ~ "No heating",
+      NGHT1 == 1 ~ "Natural gas",
+      ELHT1 == 1 ~ "Electricity",
+      PRHT1 == 1 ~ "Propane",
+      FKHT1 == 1 ~ "Fuel oil",
+      STHT1 == 1 | HWHT1 == 1 ~ "District heat",
+      WOHT1 == 1 | COHT1 == 1 | SOHT1 == 1 | OTHT1 == 1 ~ "Other"
+    ),
+    heat_fuel = factor(heat_fuel, levels = c("Natural gas", "Electricity", "Propane",
+                                             "Fuel oil", "District heat", "Other",
+                                             "No heating"))
+  )
+
+# Number of main heating fuels reported by heated and unheated buildings
+fuel_flags <- c("NGHT1", "ELHT1", "PRHT1", "FKHT1", "STHT1", "HWHT1",
+                "WOHT1", "COHT1", "SOHT1", "OTHT1")
+table(Heated = cbecs$HT1 == 1, Fuels = rowSums(cbecs[fuel_flags] == 1))
+
+table(cbecs$building_type)
+table(cbecs$region)
+table(cbecs$year_built)
+table(cbecs$heat_fuel)
+```
+
+### Log Transformation
+
+Before I start my statistical testing, I will conduct some basic exploratory data analysis. In particular, I am checking for skewed variables that need log transformations.
+
+```{r Energy-Usage-Histogram}
+ggplot(cbecs, aes(MFBTU)) + geom_histogram()
+```
+
+```{r SQFT-Histogram}
+ggplot(cbecs, aes(SQFT)) + geom_histogram()
+```
+
+The histograms above show that both energy usage and square footage are very skewed to the right, even more than in RECS. Commercial buildings range from about 1,000 square feet to over 2 million. These variables will benefit from log transformations. I have to check there are no values in my dataset equal to 0 which will create an `inf` value.
+
+```{r Checking-for-Zero}
+summary(cbecs$MFBTU)
+summary(cbecs$SQFT)
+```
+
+Since there are no zero values, we are able to do the log transformations.
+
+```{r Log-Transformations}
+cbecs <- cbecs |> mutate(log_btu = log(MFBTU), log_sqft = log(SQFT))
+```
+
+### Outliers
+
+The log transformation above accounts for the outliers and helps decrease their influence, but I'm curious how the outliers appear when comparing the explanatory and response variables. I will first create an outlier function, then prepare data for a scatter plot comparing BTUs and SQFT.
+
+```{r Outlier-Function}
+is_outlier <- function(x) {
+  q <- quantile(x, c(.25, .75), na.rm = TRUE)
+  iqr <- q[2] - q[1]
+  x < q[1] - 1.5 * iqr | x > q[2] + 1.5 * iqr
+}
+```
+
+```{r Graph-Data-Prep}
+plot_data <- cbecs |>
+  mutate(outlier = is_outlier(log_btu) | is_outlier(log_sqft))
+```
+
+```{r Outlier-Graph-BTU-SQFT}
+ggplot(plot_data, aes(log_sqft, log_btu, color = outlier)) +
+  geom_point(alpha = 0.4, size = 1.2) +
+  scale_color_manual(values = c(`FALSE` = "grey", `TRUE` = "orange"),
+                     labels = c("Typical", "Outlier")) +
+  labs(x = "Square footage (log scale)", y = "Total energy use, BTU (log scale)",
+       color = NULL, title = "Building size vs. energy use") +
+  theme_minimal()
+```
+
+From the graph above, there is a clear positive relationship between SQFT and BTUs, and it is tighter than for homes. The outliers follow a similar trend as the typical data points, so I will leave them in for statistical testing.
+
+### Energy Use by Category
+
+```{r Box-Plot-Building-Type}
+ggplot(cbecs, aes(reorder(building_type, log_btu, median), log_btu)) +
+  geom_boxplot() +
+  coord_flip() +
+  labs(x = NULL, y = "Total energy use, BTU (log scale)",
+       title = "Energy use by building type") +
+  theme_minimal()
+```
+
+```{r Box-Plot-Region}
+ggplot(cbecs, aes(region, log_btu)) +
+  geom_boxplot() +
+  labs(x = NULL, y = "Total energy use, BTU (log scale)",
+       title = "Energy use by census region") +
+  theme_minimal()
+```
+
+Inpatient health care (hospitals) uses by far the most energy, and religious worship, vacant and service buildings use the least. Much of this is size, since hospitals are very large buildings. The four regions are closer together than in RECS, with the Northeast slightly higher. The multi-linear model will show whether these differences hold after accounting for SQFT.
+
+```{r Box-Plot-Year-Built}
+ggplot(cbecs, aes(year_built, log_btu)) +
+  geom_boxplot() +
+  labs(x = NULL, y = "Total energy use, BTU (log scale)",
+       title = "Energy use by year built") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+```
+
+```{r Box-Plot-Heating-Fuel}
+ggplot(cbecs, aes(heat_fuel, log_btu)) +
+  geom_boxplot() +
+  labs(x = NULL, y = "Total energy use, BTU (log scale)",
+       title = "Energy use by main heating fuel") +
+  theme_minimal()
+```
+
+Buildings heated with district steam or hot water use the most energy. These tend to be large buildings like hospitals and college campuses. Propane heated buildings look low, but that is partly because MFBTU does not include propane. Buildings with no heating use the least, since many of them are warehouses and service buildings. Buildings built before 1946 use the least energy, but older buildings also tend to be smaller.
+
+## Linear Models
+
+I fit five weighted linear models. The first uses only SQFT. The second adds building type and region. The next two add year built or heating fuel on their own, and the last uses all five predictors.
+
+```{r Linear-Models}
+m1 <- lm(data = cbecs, log_btu ~ log_sqft, weights = FINALWT)
+m2 <- lm(data = cbecs, log_btu ~ log_sqft + building_type + region, weights = FINALWT)
+m3 <- lm(data = cbecs, log_btu ~ log_sqft + building_type + region + year_built, weights = FINALWT)
+m4 <- lm(data = cbecs, log_btu ~ log_sqft + building_type + region + heat_fuel, weights = FINALWT)
+m5 <- lm(data = cbecs, log_btu ~ log_sqft + building_type + region + year_built + heat_fuel,
+         weights = FINALWT)
+
+```
+
+### Survey Design
+
+CBECS is not a simple random sample. The EIA selects buildings with a complex sample design, and the weights in `lm()` are treated as if some buildings were measured more precisely than others. That gives the right coefficients and R^2^, but the standard errors and p-values are not reliable.
+
+To fix this, I use the 151 replicate weights the EIA provides with the R `survey` package, following the EIA's [user's guide](https://www.eia.gov/consumption/commercial/data/2018/pdf/Users%20Guide%20to%20the%202018%20CBECS%20Public%20Use%20Microdata%20File.pdf). The survey models give the same coefficients as the `lm()` models, but their standard errors and p-values account for the survey design. I use the `lm()` models for adjusted R^2^ and RSS, and the survey models for p-values.
+
+```{r Survey-Design}
+cbecs_design <- svrepdesign(data = cbecs, weights = ~FINALWT,
+                            repweights = "FINALWT[0-9]+", type = "JK2", mse = TRUE)
+
+svy_m1 <- svyglm(log_btu ~ log_sqft, design = cbecs_design)
+svy_m2 <- svyglm(log_btu ~ log_sqft + building_type + region, design = cbecs_design)
+svy_m5 <- svyglm(log_btu ~ log_sqft + building_type + region + year_built + heat_fuel,
+                 design = cbecs_design)
+
+summary(svy_m1)
+
+summary(svy_m5)
+```
+
+Since both BTUs and SQFT are logged, the SQFT coefficient in the full model means a 1% increase in SQFT is associated with about a 0.96% increase in BTUs. This is almost one to one, while in RECS it was about 0.5%. A commercial building twice as large uses almost twice the energy, while a home twice as large uses only about 40% more. For the categorical variables, I convert each coefficient to a percent difference from the reference group.
+
+```{r Percent-Differences}
+pct <- round((exp(coef(m5)[-(1:2)]) - 1) * 100, 1)
+data.frame(Term = names(pct), Percent_difference = pct, row.names = NULL)
+```
+
+All of the results below compare buildings with the same SQFT and the same values for the other predictors.
+
+**Building type.** Compared to offices:
+
+- Food service (restaurants) uses about 335% more BTUs, and food sales (grocery stores) about 320% more. That is about four times as much energy as an office of the same size, likely because of cooking and refrigeration.
+- Inpatient health care (hospitals) uses about 223% more, nursing homes about 117% more, and lodging about 52% more. These buildings are open all day and night.
+- Public order and safety buildings use about 26% more, and outpatient health care about 13% more.
+- Warehouses use about 53% less, religious worship about 39% less, and service buildings about 22% less.
+- Vacant buildings use about 68% less.
+- Education, retail, public assembly and "other" buildings are not significantly different from offices.
+
+**Heating fuel.** Compared to buildings heated with natural gas:
+
+- Electric heated buildings use about 35% fewer BTUs.
+- Fuel oil heated buildings are not significantly different.
+- Buildings heated with district steam or hot water use about 41% more.
+- Buildings with no heating use about 65% fewer.
+- Propane and "other" heated buildings use about 62% and 67% fewer, but this is mostly because propane, wood and coal are not counted in MFBTU.
+
+The electricity result matches RECS. CBECS measures energy used at the building, and electric heat delivers more heat per BTU on site than burning gas.
+
+**Year built.** Unlike RECS, there is no steady decrease for newer buildings. None of the year groups are significantly different from buildings built before 1946. Newer buildings may have better insulation but also more equipment, ventilation and air conditioning, which could cancel out.
+
+**Region.** Compared to the Northeast, the Midwest uses about 7% less and the West about 13% less, but none of the regions are significantly different from the Northeast once the survey design is accounted for. In RECS region mattered much more.
+
+### Model Comparison
+
+```{r Model-Comparison}
+models <- list(m1, m2, m3, m4, m5)
+model_comparison <- data.frame(
+  Model = c("m1: log(SQFT)",
+            "m2: m1 + Building type + Region",
+            "m3: m2 + Year built",
+            "m4: m2 + Heating fuel",
+            "m5: m2 + Year built + Heating fuel"),
+  Adj_R_squared = sapply(models, function(m) summary(m)$adj.r.squared),
+  RSS = sapply(models, deviance),
+  Observations = sapply(models, nobs)
+)
+model_comparison$Adj_R_squared <- round(model_comparison$Adj_R_squared, 3)
+model_comparison$RSS <- round(model_comparison$RSS)
+model_comparison
+
+# Does each step improve the model? (design-based Wald tests)
+regTermTest(svy_m2, ~ building_type + region)
+regTermTest(svy_m5, ~ year_built + heat_fuel)
+regTermTest(svy_m5, ~ heat_fuel)
+regTermTest(svy_m5, ~ year_built)
+regTermTest(svy_m5, ~ region)
+```
+
+All five models use the same 6,357 buildings, so the comparisons are fair. SQFT alone already explains more than it did for homes, with an adjusted R^2^ of 0.536 compared to 0.339 in RECS. Building type and region raise it to 0.699. Almost all of that gain is from building type. On top of that, heating fuel raises it to 0.751. Year built adds almost nothing, raising m2 to only 0.700 on its own. The full model has an adjusted R^2^ of 0.752.
+
+Since the survey models do not have an RSS, I test each step with a Wald test instead of an ANOVA. Adding building type and region is a significant improvement, and so is adding year built and heating fuel together. Heating fuel is significant on its own, but year built (p = 0.29) and region (p = 0.20) are not significant in the full model. Compared to the SQFT model, the full model reduces the RSS by about 47%.
+
+### Checking Conditions
+
+Linear regression assumes a linear relationship, nearly normal residuals, constant variability of residuals, and independent observations. I check these for the SQFT model (m1) and the full model (m5).
+
+```{r Residual-Plots}
+diag_data_m1 <- data.frame(fitted = fitted(m1), residuals = resid(m1))
+diag_data_m5 <- data.frame(fitted = fitted(m5), residuals = resid(m5))
+
+ggplot(diag_data_m1, aes(fitted, residuals)) +
+  geom_point(alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(title = "Residuals vs. Fitted Values (m1)",
+       x = "Fitted log(BTU)", y = "Residuals") +
+  theme_minimal()
+
+ggplot(diag_data_m1, aes(residuals)) +
+  geom_histogram(bins = 50) +
+  labs(title = "Distribution of Residuals (m1)", x = "Residuals", y = "Count") +
+  theme_minimal()
+
+ggplot(diag_data_m1, aes(sample = residuals)) +
+  stat_qq(alpha = 0.2) +
+  stat_qq_line(color = "red") +
+  labs(title = "Normal Q-Q Plot of Residuals (m1)",
+       x = "Theoretical quantiles", y = "Sample quantiles") +
+  theme_minimal()
+
+
+ggplot(diag_data_m5, aes(fitted, residuals)) +
+  geom_point(alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(title = "Residuals vs. Fitted Values (m5)",
+       x = "Fitted log(BTU)", y = "Residuals") +
+  theme_minimal()
+
+ggplot(diag_data_m5, aes(residuals)) +
+  geom_histogram(bins = 50) +
+  labs(title = "Distribution of Residuals (m5)", x = "Residuals", y = "Count") +
+  theme_minimal()
+
+ggplot(diag_data_m5, aes(sample = residuals)) +
+  stat_qq(alpha = 0.2) +
+  stat_qq_line(color = "red") +
+  labs(title = "Normal Q-Q Plot of Residuals (m5)",
+       x = "Theoretical quantiles", y = "Sample quantiles") +
+  theme_minimal()
+```
+
+From the plots above it can be seen that both models meet the linearity condition. The residuals are randomly spread around zero and there is no curved pattern.
+
+The constant variability condition is mostly met. The spread of the residuals is fairly even, but it narrows for the largest buildings at the highest fitted values. Large buildings are more predictable than small ones.
+
+The residuals are not perfectly normal. The Q-Q plots show both tails are longer than a normal distribution, especially the lower tail of buildings that use much less energy than predicted. However, the center of the distribution follows the normal line closely, and with over 6,000 observations, this is not a major concern.
+
+Lastly, the independence condition. CBECS uses a complex sample design, so buildings are not selected completely independently of each other. Instead of assuming independence, I use the EIA's replicate weights, which account for the sample design when calculating the standard errors and p-values.
+
+## Conclusion
+
+The goal of this project was to see how well SQFT predicts commercial building energy usage, and how much the model improves with building type, census region, year built and main heating fuel. I wanted to find easy to find data points that improve large scale energy estimations. SQFT is an even stronger predictor for commercial buildings than for homes, but it still leaves a lot out.
+
+The SQFT model had an adjusted R^2^ of 0.536. The full multi-linear model raised it to 0.752 and reduced the RSS by about 47%. This is a large improvement, not just a statistically significant one.
+
+Building type was the most useful addition. A restaurant or grocery store uses about four times as much energy as an office with the same SQFT, and a warehouse uses about half as much. Main heating fuel was the second most useful. Buildings heated with electricity use about 35% fewer BTUs on site than similar buildings heated with natural gas, which matches what I found for homes. Year built and region added very little once building type and heating fuel were known, and neither was statistically significant in the full model.
+
+Comparing the two surveys, the same kind of easy to find data improves estimates for both homes and commercial buildings. For homes, heating fuel was the most useful addition. For commercial buildings, what the building is used for matters most. For large scale estimations, SQFT, building type and heating fuel together give a much better estimate than SQFT alone. I used the heating fuel and not the type of heating equipment, since the fuel is much easier to find for a large number of buildings.
+
+### Limitations
+
+The residuals had longer tails than a normal distribution, and the spread narrowed for the largest buildings.
+
+MFBTU only counts electricity, natural gas, fuel oil and district heat. Buildings heated with propane, wood or coal look like they use much less energy than they really do. MFBTU also measures energy used at the building, not at the power plant, so electric buildings look more efficient than they would in a source energy or carbon comparison.
+
+The CBECS public file is masked to protect building identities, so some values are rounded or adjusted. The latest public energy data is from 2018, and CBECS has a much smaller sample than RECS.
+
+Even the best model explains about 75% of the variation in energy usage, so there are other factors not included, such as operating hours, number of workers and climate.
+
+### Future Research
+
+In the future, I would like to use climate data, like heating and cooling degree days, instead of broad census regions. Climate data is easy to find for any location, so it fits the goal of large scale estimation. It would also be interesting to add operating hours, which may be easy to find for many businesses. I would also like to repeat this analysis with the next CBECS once its energy data is released.
+
+## References
+
+Diez, D., Çetinkaya-Rundel, M., & Barr, C. D. (2019). *OpenIntro statistics* (4th ed.). OpenIntro. <https://www.openintro.org/book/os/>
+
+U.S. Energy Information Administration. (2022). *2018 Commercial Buildings Energy Consumption Survey (CBECS) public use microdata file* \[Data set\]. <https://www.eia.gov/consumption/commercial/data/2018/xls/cbecs2018_final_public.csv>
